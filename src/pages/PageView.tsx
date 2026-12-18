@@ -83,6 +83,7 @@ export default function PageView() {
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [connectionInterrupted, setConnectionInterrupted] = React.useState(false);
+  const [accessExpired, setAccessExpired] = React.useState(false);
 
   const editorApiRef = React.useRef<DocEditorApi | null>(null);
   const exportWrapRef = React.useRef<HTMLDivElement>(null);
@@ -150,6 +151,7 @@ export default function PageView() {
     setPage(null);
     setTitleSaveState("saved");
     setBodySaveState("saved");
+    setAccessExpired(false);
     updatedAtRef.current = 0;
     bodyDirtyRef.current = false;
     setBodyPendingSave(false);
@@ -194,6 +196,8 @@ export default function PageView() {
         setLoading(false);
         if (err instanceof ApiError && err.status === 401) {
           void refreshAuth();
+        } else if (err instanceof ApiError && err.code === "PUBLIC_EXPIRED") {
+          setAccessExpired(true);
         } else {
           setLoadError(errorMessage(err));
         }
@@ -427,11 +431,12 @@ export default function PageView() {
   );
 
   const handleRemotePage = React.useCallback(
-    (meta: { title: string; updatedAt: number }) => {
+    (meta: { title: string; updatedAt: number; publicExpiresAt?: number | null }) => {
       const id = pageIdRef.current;
       if (!id) return;
       const next = Math.max(updatedAtRef.current, meta.updatedAt);
       updatedAtRef.current = next;
+      const expiryPatch = meta.publicExpiresAt !== undefined ? { publicExpiresAt: meta.publicExpiresAt } : null;
       // Only an unsaved local title edit wins over the remote rename. Merely having the caret
       // parked in the title field (no pending changes) must not freeze the displayed title.
       const localTitleDirty = pendingRef.current !== null || titleSaveState === "saving" || titleSaveState === "editing";
@@ -440,11 +445,11 @@ export default function PageView() {
         titleSeqRef.current += 1;
         setTitle(meta.title);
         setTitleSaveState("saved");
-        setPage((p) => (p && p.id === id ? { ...p, title: meta.title, updatedAt: next } : p));
-        patchPage(id, { title: meta.title, updatedAt: next });
+        setPage((p) => (p && p.id === id ? { ...p, title: meta.title, updatedAt: next, ...(expiryPatch || {}) } : p));
+        patchPage(id, { title: meta.title, updatedAt: next, ...(expiryPatch || {}) });
       } else {
-        setPage((p) => (p && p.id === id ? { ...p, updatedAt: next } : p));
-        patchPage(id, { updatedAt: next });
+        setPage((p) => (p && p.id === id ? { ...p, updatedAt: next, ...(expiryPatch || {}) } : p));
+        patchPage(id, { updatedAt: next, ...(expiryPatch || {}) });
       }
     },
     [patchPage, titleSaveState],
@@ -638,6 +643,34 @@ export default function PageView() {
     return chain;
   }, [ws.pages, page, pageId]);
 
+  // 非文档管理员打开着即将到期的页面时，本地准时收起正文；文档管理员（页面创建者）不受限制。
+  // 这里必须按 createdBy 判断，不能按全局 owner 角色判断：系统管理员也会被到期规则挡在外面。
+  React.useEffect(() => {
+    if (!page || page.createdBy === ws.user.id) return;
+    const deadline = page.publicExpiresAt;
+    if (deadline === null || deadline === undefined) {
+      setAccessExpired(false);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | null = null;
+    const check = () => {
+      if (cancelled) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        setAccessExpired(true);
+        return;
+      }
+      setAccessExpired(false);
+      timer = window.setTimeout(check, Math.min(remaining + 25, 2_147_483_647));
+    };
+    check();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [page?.publicExpiresAt, page?.id, ws.user.role]);
+
   const children = React.useMemo(
     () =>
       ws.pages
@@ -645,6 +678,26 @@ export default function PageView() {
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt),
     [ws.pages, pageId],
   );
+
+  if (accessExpired) {
+    return (
+      <div className="page-view">
+        <div className="page-scroll">
+          <div className="page-error page-expired" role="alert">
+            <span className="page-error-icon">
+              <Lock size={28} />
+            </span>
+            <span className="page-expired-kicker">PUBLIC ACCESS ENDED</span>
+            <h2>公开有效期已结束</h2>
+            <p>这份文档目前仅文档管理员可以查看。如需继续访问，请联系文档管理员重新设置有效期或关闭有效期。</p>
+            <button type="button" className="btn btn-primary" onClick={() => navigate("/app")}>
+              <ArrowLeft size={16} /> 返回工作区
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-view">
@@ -784,7 +837,7 @@ export default function PageView() {
               </div>
             )}
           </div>
-          {ws.user.role === "owner" && page && (
+          {page && page.createdBy === ws.user.id && (
             <button type="button" className="btn btn-share" onClick={() => setShareOpen(true)}>
               <Share2 size={15} /> 分享
             </button>
@@ -910,7 +963,11 @@ export default function PageView() {
                 onRemoteChange={handleRemoteContentChange}
                 onStored={handleStored}
                 onRemotePage={handleRemotePage}
-                onAuthError={() => {
+                onAuthError={(reason) => {
+                  if (String(reason || "").includes("PUBLIC_EXPIRED")) {
+                    setAccessExpired(true);
+                    return;
+                  }
                   setCollabError("auth");
                   void refreshAuth();
                 }}

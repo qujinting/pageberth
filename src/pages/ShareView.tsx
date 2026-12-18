@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  Clock3,
   CircleAlert,
   Eye,
   Link2Off,
@@ -27,9 +28,10 @@ interface SharePageInfo {
   role: ShareRole;
   canEdit: boolean;
   updatedAt: number;
+  publicExpiresAt: number | null;
 }
 
-type Phase = "resolving" | "ready" | "invalid" | "error";
+type Phase = "resolving" | "ready" | "invalid" | "expired" | "error";
 
 // Matches the server's idle persistence debounce: after a store receipt arrives, a fresh local
 // edit can still be in flight, so only treat the body as saved once typing has been quiet for
@@ -44,6 +46,7 @@ export default function ShareView() {
   const [info, setInfo] = React.useState<SharePageInfo | null>(null);
   const [error, setError] = React.useState("");
   const [revoked, setRevoked] = React.useState(false);
+  const [expired, setExpired] = React.useState(false);
   const [presence, setPresence] = React.useState<PresenceUser[]>([]);
   const [status, setStatus] = React.useState<CollabStatus>("connecting");
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -121,6 +124,7 @@ export default function ShareView() {
     setPhase("resolving");
     setError("");
     setRevoked(false);
+    setExpired(false);
     setPresence([]);
     setStatus("connecting");
     (async () => {
@@ -130,6 +134,8 @@ export default function ShareView() {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
           setPhase("invalid");
+        } else if (err instanceof ApiError && (err.code === "PUBLIC_EXPIRED" || err.status === 410)) {
+          setPhase("expired");
         } else {
           setError(errorMessage(err));
           setPhase("error");
@@ -145,6 +151,8 @@ export default function ShareView() {
         if (cancelled) return;
         if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
           setPhase("invalid");
+        } else if (err instanceof ApiError && (err.code === "PUBLIC_EXPIRED" || err.status === 410)) {
+          setPhase("expired");
         } else {
           setError(errorMessage(err));
           setPhase("error");
@@ -155,6 +163,28 @@ export default function ShareView() {
       cancelled = true;
     };
   }, [token, reloadKey]);
+
+  // 访客停留在公开有效期内打开的页面时，到点立即由本页收起内容；服务端也会同时断开协同连接。
+  React.useEffect(() => {
+    if (phase !== "ready" || !info?.publicExpiresAt) return;
+    const deadline = info.publicExpiresAt;
+    let cancelled = false;
+    let timer: number | null = null;
+    const check = () => {
+      if (cancelled) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        setExpired(true);
+        return;
+      }
+      timer = window.setTimeout(check, Math.min(remaining + 25, 2_147_483_647));
+    };
+    check();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [phase, info?.publicExpiresAt]);
 
   // Multiple tabs of the same browser share one guest identity: count people, not connections.
   const uniquePresence = React.useMemo(() => {
@@ -196,6 +226,27 @@ export default function ShareView() {
           <span className="share-state-kicker">LINK UNAVAILABLE</span>
           <h1>分享链接已失效</h1>
           <p>这条链接可能已被停用、轮换，或者对应的页面已经被删除。请向分享者获取新的链接。</p>
+          <Link to="/" className="btn btn-secondary">
+            了解 SuperDoc
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "expired" || expired) {
+    return (
+      <div className="share-center-page">
+        <div className="share-state-top">
+          <Logo size={30} />
+        </div>
+        <div className="share-state-card">
+          <span className="share-state-icon expired">
+            <Clock3 size={28} />
+          </span>
+          <span className="share-state-kicker">PUBLIC ACCESS ENDED</span>
+          <h1>公开有效期已结束</h1>
+          <p>这份文档的公开访问已到期，目前只有文档管理员可以查看。如需继续访问，请联系文档管理员重新设置有效期或关闭有效期。</p>
           <Link to="/" className="btn btn-secondary">
             了解 SuperDoc
           </Link>
@@ -319,7 +370,15 @@ export default function ShareView() {
               onStatus={setStatus}
               onLocalChange={handleLocalChange}
               onStored={handleStored}
-              onAuthError={() => setRevoked(true)}
+              onRemotePage={(meta) => {
+                if (meta.publicExpiresAt !== undefined) {
+                  setInfo((prev) => (prev ? { ...prev, publicExpiresAt: meta.publicExpiresAt ?? null } : prev));
+                }
+              }}
+              onAuthError={(reason) => {
+                if (String(reason || "").includes("PUBLIC_EXPIRED")) setExpired(true);
+                else setRevoked(true);
+              }}
               onError={(message) => toast.error(message)}
             />
           </div>

@@ -44,8 +44,8 @@ export interface DocEditorProps {
   onRemoteChange?: () => void;
   /** Fired after the collaboration server has committed the document to SQLite. */
   onStored?: (updatedAt: number) => void;
-  /** Fired when another collaborator renames the current page. */
-  onRemotePage?: (meta: { title: string; updatedAt: number }) => void;
+  /** Fired when another collaborator renames the current page or an admin changes its public expiry. */
+  onRemotePage?: (meta: { title: string; updatedAt: number; publicExpiresAt?: number | null }) => void;
   apiRef?: React.MutableRefObject<DocEditorApi | null>;
 }
 
@@ -299,7 +299,15 @@ export function DocEditor({
           if (msg?.type === "superdoc:stored" && Number.isFinite(msg.updatedAt)) {
             cb.current.onStored?.(msg.updatedAt);
           } else if (msg?.type === "superdoc:page" && typeof msg.title === "string" && Number.isFinite(msg.updatedAt)) {
-            cb.current.onRemotePage?.({ title: msg.title, updatedAt: msg.updatedAt });
+            const meta: { title: string; updatedAt: number; publicExpiresAt?: number | null } = {
+              title: msg.title,
+              updatedAt: msg.updatedAt,
+            };
+            if (Object.prototype.hasOwnProperty.call(msg, "publicExpiresAt")) {
+              if (msg.publicExpiresAt === null) meta.publicExpiresAt = null;
+              else if (Number.isFinite(msg.publicExpiresAt)) meta.publicExpiresAt = msg.publicExpiresAt;
+            }
+            cb.current.onRemotePage?.(meta);
           }
         } catch {
           /* ignore non-JSON / unrelated stateless messages */

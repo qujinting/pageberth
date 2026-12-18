@@ -4,6 +4,13 @@ import { config } from "./config";
 import { db, now, type PageRow, type ShareRole, type Role } from "./db";
 import { findShareByToken, parseCookies, randomId, userFromToken } from "./security";
 import { extractPlainTextFromDoc, extractPlainTextFromState, replaceDocFromState } from "./ytext";
+import {
+  recordCollabAwareness,
+  recordCollabChange,
+  recordCollabLoad,
+  recordCollabStore,
+} from "./diagnostics";
+import { canAccessPage, isPublicExpired, publicExpiredCollabError } from "./publicValidity";
 
 export type VersionReason = "auto" | "manual" | "before_restore";
 
@@ -149,7 +156,9 @@ export const collabServer = new Server<CollabContext>({
       const share = findShareByToken(pathToken);
       if (!share) throw new Error("Share link is inactive");
       if (documentName !== share.page_id) throw new Error("Document mismatch");
-      if (!livePage(share.page_id)) throw new Error("Page unavailable");
+      const sharedPage = livePage(share.page_id);
+      if (!sharedPage) throw new Error("Page unavailable");
+      if (isPublicExpired(sharedPage)) throw publicExpiredCollabError();
       connectionConfig.readOnly = share.role === "view";
       return {
         kind: "share",
@@ -164,7 +173,11 @@ export const collabServer = new Server<CollabContext>({
     if (url.pathname === "/collab" || url.pathname === "/collab/") {
       const user = userFromToken(cookies.sd_session);
       if (!user) throw new Error("Not signed in");
-      if (documentName !== livePage(documentName)?.id) throw new Error("Page unavailable");
+      const memberPage = livePage(documentName);
+      if (documentName !== memberPage?.id) throw new Error("Page unavailable");
+      if (memberPage && !canAccessPage(user, memberPage)) {
+        throw publicExpiredCollabError();
+      }
       connectionConfig.readOnly = user.role === "viewer";
       return {
         kind: "member",
@@ -179,51 +192,130 @@ export const collabServer = new Server<CollabContext>({
     throw new Error("Unknown collaboration endpoint");
   },
   async onLoadDocument({ document, documentName }) {
+    const startedAt = performance.now();
     const row = db.prepare("SELECT state FROM yjs_docs WHERE page_id = ?").get(documentName) as
       | { state: Buffer }
       | undefined;
-    if (row?.state?.length) {
-      Y.applyUpdate(document, new Uint8Array(row.state));
+    const stateBytes = row?.state?.length ?? 0;
+    let ok = false;
+    try {
+      if (row?.state?.length) {
+        Y.applyUpdate(document, new Uint8Array(row.state));
+      }
+      ok = true;
+      return document;
+    } finally {
+      recordCollabLoad({ documentName, ok, totalMs: performance.now() - startedAt, stateBytes });
     }
-    return document;
+  },
+  async onChange({ documentName, update, connection }) {
+    recordCollabChange(documentName, update?.byteLength ?? 0, Boolean(connection));
+  },
+  async onAwarenessUpdate({ documentName }) {
+    recordCollabAwareness(documentName);
   },
   async onStoreDocument({ document, documentName, clientsCount, lastContext }) {
     // Never resurrect a page that was deleted while its document was still loaded.
     const page = livePage(documentName);
     if (!page) return;
-    const state = Buffer.from(Y.encodeStateAsUpdate(document));
-    const t = now();
-    // Keep the full-text index warm for the command palette / search API.
-    const text = extractPlainTextFromDoc(document);
-    db.transaction(() => upsertStoredState(documentName, state, text, t))();
-    // History snapshots: first edit, every N minutes of active editing, and whenever the last
-    // collaborator leaves (clientsCount === 0). Identical consecutive states are skipped.
+    const startedAt = performance.now();
+    let encodedAt = startedAt;
+    let extractedAt = startedAt;
+    let dbWrittenAt = startedAt;
+    let versionMs = 0;
+    let stateBytes = 0;
+    let ok = false;
     try {
-      const latest = db
-        .prepare("SELECT state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
-        .get(documentName) as { state: Buffer; created_at: number } | undefined;
-      const same = latest ? Buffer.compare(Buffer.from(latest.state), state) === 0 : false;
-      const due =
-        !latest ||
-        config.versionIntervalMs === 0 ||
-        clientsCount === 0 ||
-        t - latest.created_at >= config.versionIntervalMs;
-      if (!same && due) {
-        const createdBy = (lastContext as any)?.userId ?? null;
-        insertVersionRecord(documentName, page.title, state, "auto", createdBy);
+      const state = Buffer.from(Y.encodeStateAsUpdate(document));
+      stateBytes = state.length;
+      encodedAt = performance.now();
+      const t = now();
+      // Keep the full-text index warm for the command palette / search API.
+      const text = extractPlainTextFromDoc(document);
+      extractedAt = performance.now();
+      db.transaction(() => upsertStoredState(documentName, state, text, t))();
+      dbWrittenAt = performance.now();
+      ok = true;
+      // History snapshots: first edit, every N minutes of active editing, and whenever the last
+      // collaborator leaves (clientsCount === 0). Identical consecutive states are skipped.
+      const versionStartedAt = performance.now();
+      try {
+        const latest = db
+          .prepare("SELECT state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+          .get(documentName) as { state: Buffer; created_at: number } | undefined;
+        const same = latest ? Buffer.compare(Buffer.from(latest.state), state) === 0 : false;
+        const due =
+          !latest ||
+          config.versionIntervalMs === 0 ||
+          clientsCount === 0 ||
+          t - latest.created_at >= config.versionIntervalMs;
+        if (!same && due) {
+          const createdBy = (lastContext as any)?.userId ?? null;
+          insertVersionRecord(documentName, page.title, state, "auto", createdBy);
+        }
+      } catch (e) {
+        console.error("snapshot failed", e);
+      } finally {
+        versionMs = performance.now() - versionStartedAt;
       }
-    } catch (e) {
-      console.error("snapshot failed", e);
-    }
-    // Authoritative persistence receipt: only after SQLite has committed do connected clients
-    // switch from "正在保存…" to "已保存", using the server timestamp for "最后更新".
-    try {
-      document.broadcastStateless(JSON.stringify({ type: "superdoc:stored", pageId: documentName, updatedAt: t }));
-    } catch (e) {
-      console.error("store receipt broadcast failed", e);
+      // Authoritative persistence receipt: only after SQLite has committed do connected clients
+      // switch from "正在保存…" to "已保存", using the server timestamp for "最后更新".
+      try {
+        document.broadcastStateless(JSON.stringify({ type: "superdoc:stored", pageId: documentName, updatedAt: t }));
+      } catch (e) {
+        console.error("store receipt broadcast failed", e);
+      }
+    } finally {
+      const finishedAt = performance.now();
+      recordCollabStore({
+        documentName,
+        clientsCount,
+        ok,
+        totalMs: finishedAt - startedAt,
+        encodeMs: Math.max(0, encodedAt - startedAt),
+        extractMs: Math.max(0, extractedAt - encodedAt),
+        dbWriteMs: Math.max(0, dbWrittenAt - extractedAt),
+        versionMs,
+        stateBytes,
+      });
     }
   },
 });
+
+/** Live connection counts and outgoing WebSocket buffering, sampled by diagnostics. */
+export function getCollabLiveRooms(): Array<{
+  name: string;
+  connections: number;
+  editors: number;
+  readers: number;
+  wsBufferedBytes: number;
+}> {
+  const out: Array<{ name: string; connections: number; editors: number; readers: number; wsBufferedBytes: number }> = [];
+  try {
+    for (const [name, doc] of collabServer.hocuspocus.documents) {
+      let connections = 0;
+      let editors = 0;
+      let readers = 0;
+      let wsBufferedBytes = 0;
+      const conns = (doc as any).getConnections?.() ?? [];
+      for (const conn of conns as any[]) {
+        connections += 1;
+        if (conn?.readOnly) readers += 1;
+        else editors += 1;
+        try {
+          const buffered = Number(conn?.webSocket?.bufferedAmount ?? 0);
+          if (Number.isFinite(buffered) && buffered > 0) wsBufferedBytes += buffered;
+        } catch {
+          /* a closing socket may reject the getter */
+        }
+      }
+      out.push({ name, connections, editors, readers, wsBufferedBytes });
+    }
+  } catch {
+    /* diagnostics must never affect collaboration */
+  }
+  return out;
+}
 
 let started = false;
 

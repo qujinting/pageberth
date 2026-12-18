@@ -32,11 +32,27 @@ import {
   disconnectAll,
   disconnectPage,
   getCurrentPageState,
+  getCollabLiveRooms,
   insertVersionRecord,
   startCollab,
   stopCollab,
 } from "./collab";
 import { extractPlainTextFromState } from "./ytext";
+import {
+  getDiagnostics,
+  recordHttpRequest,
+  sanitizeDiagPath,
+  startDiagnostics,
+  stopDiagnostics,
+  trackCollabTunnel,
+} from "./diagnostics";
+import {
+  canAccessPage,
+  isDocumentAdmin,
+  isPublicExpired,
+  PUBLIC_EXPIRED_CODE,
+  PUBLIC_EXPIRED_MESSAGE,
+} from "./publicValidity";
 
 class HttpError extends Error {
   constructor(
@@ -71,6 +87,15 @@ app.addHook("onSend", async (_req, reply, payload) => {
   reply.header("Referrer-Policy", "same-origin");
   if (!reply.getHeader("Cache-Control")) reply.header("Cache-Control", "no-store");
   return payload;
+});
+
+app.addHook("onResponse", async (req, reply) => {
+  recordHttpRequest({
+    method: req.method,
+    path: sanitizeDiagPath(req.raw.url),
+    statusCode: reply.statusCode,
+    durationMs: reply.elapsedTime,
+  });
 });
 
 app.setErrorHandler((err: any, req, reply) => {
@@ -114,6 +139,18 @@ function livePage(pageId: string): PageRow {
   return page;
 }
 
+function assertPageReadable(user: UserRow, page: PageRow, at: number = now()): PageRow {
+  if (!canAccessPage(user, page, at)) throw new HttpError(403, PUBLIC_EXPIRED_CODE, PUBLIC_EXPIRED_MESSAGE);
+  return page;
+}
+
+/** Only the page's own administrator (its creator) may manage its public sharing / validity. */
+function requireDocumentAdmin(req: FastifyRequest, page: PageRow): UserRow {
+  const user = requireUser(req);
+  if (!isDocumentAdmin(user, page)) throw new HttpError(403, "FORBIDDEN", "仅文档管理员可以管理该文档的公开设置");
+  return user;
+}
+
 function pageDto(p: PageRow) {
   return {
     id: p.id,
@@ -122,6 +159,8 @@ function pageDto(p: PageRow) {
     position: p.position,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
+    createdBy: p.created_by ?? null,
+    publicExpiresAt: p.public_expires_at ?? null,
   };
 }
 
@@ -170,6 +209,63 @@ function livePages(): PageRow[] {
   return db
     .prepare("SELECT * FROM pages WHERE deleted_at IS NULL ORDER BY position ASC, created_at ASC")
     .all() as PageRow[];
+}
+
+/** Pages a signed-in member may see right now: expired documents stay visible only to their document admin. */
+function visibleLivePages(user: UserRow, at: number = now()): PageRow[] {
+  return livePages().filter((p) => canAccessPage(user, p, at));
+}
+
+// ── public validity timers ─────────────────────────────────────────────────
+// Requests are always checked against public_expires_at at read time. These timers additionally
+// sever already-open collaboration sockets at the exact deadline so non-admin/guest live sessions
+// cannot keep syncing past expiry.
+const MAX_TIMER_DELAY = 2_147_483_647;
+const publicExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function cancelPublicExpiryTimer(pageId: string): void {
+  const timer = publicExpiryTimers.get(pageId);
+  if (timer) {
+    clearTimeout(timer);
+    publicExpiryTimers.delete(pageId);
+  }
+}
+
+function schedulePublicExpiryTimer(pageId: string): void {
+  cancelPublicExpiryTimer(pageId);
+  const page = db.prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL").get(pageId) as PageRow | undefined;
+  const expiresAt = page?.public_expires_at;
+  if (!page || typeof expiresAt !== "number" || expiresAt <= 0) return;
+  const remaining = expiresAt - Date.now();
+  if (remaining <= 0) {
+    disconnectPage(pageId);
+    return;
+  }
+  const timer = setTimeout(
+    () => {
+      publicExpiryTimers.delete(pageId);
+      const fresh = db.prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL").get(pageId) as PageRow | undefined;
+      if (!fresh) return;
+      const freshExpiry = fresh.public_expires_at;
+      if (typeof freshExpiry !== "number" || freshExpiry <= 0) return;
+      if (freshExpiry > Date.now()) {
+        // Long deadlines are scheduled in chunks to stay below Node's maximum timer delay.
+        schedulePublicExpiryTimer(pageId);
+        return;
+      }
+      disconnectPage(pageId);
+    },
+    Math.min(remaining, MAX_TIMER_DELAY),
+  );
+  timer.unref?.();
+  publicExpiryTimers.set(pageId, timer);
+}
+
+function scheduleAllPublicExpiryTimers(): void {
+  const rows = db
+    .prepare("SELECT id FROM pages WHERE deleted_at IS NULL AND public_expires_at IS NOT NULL")
+    .all() as { id: string }[];
+  for (const row of rows) schedulePublicExpiryTimer(row.id);
 }
 
 function pageDepth(pageId: string): number {
@@ -375,6 +471,7 @@ function requireShare(req: FastifyRequest): ShareAuth {
   const share = findShareByToken(token);
   if (!share) throw new HttpError(404, "SHARE_INACTIVE", "分享链接已失效");
   const page = livePage(share.page_id);
+  if (isPublicExpired(page)) throw new HttpError(410, PUBLIC_EXPIRED_CODE, PUBLIC_EXPIRED_MESSAGE);
   return { share, token, page };
 }
 
@@ -489,6 +586,12 @@ app.get("/api/health", async (_req, reply) => {
   };
   if (!dbOk) reply.code(503);
   return body;
+});
+
+// Owner-only live diagnostics: CPU/memory/event-loop/network/checkpoint metrics + recent spikes.
+app.get("/api/diagnostics", async (req) => {
+  requireOwner(req);
+  return getDiagnostics();
 });
 
 app.get("/api/auth/status", async (req) => {
@@ -675,8 +778,8 @@ app.delete("/api/members/:id", async (req, reply) => {
 // ───────────────────────── pages ─────────────────────────
 
 app.get("/api/pages", async (req) => {
-  requireUser(req);
-  return { pages: livePages().map(pageDto) };
+  const user = requireUser(req);
+  return { pages: visibleLivePages(user).map(pageDto) };
 });
 
 app.post("/api/pages", async (req, reply) => {
@@ -685,7 +788,7 @@ app.post("/api/pages", async (req, reply) => {
   const title = cleanText(b.title, 200) || "未命名";
   const parentId = typeof b.parentId === "string" && b.parentId ? b.parentId : null;
   if (parentId) {
-    livePage(parentId);
+    assertPageReadable(user, livePage(parentId));
     if (pageDepth(parentId) + 1 > MAX_PAGE_DEPTH - 1) {
       throw new HttpError(400, "PAGE_TOO_DEEP", `页面层级最多 ${MAX_PAGE_DEPTH} 级`);
     }
@@ -705,23 +808,25 @@ app.post("/api/pages", async (req, reply) => {
 });
 
 app.post("/api/pages/:id/move", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  assertPageReadable(user, page);
   const b = body(req);
   const parentId = typeof b.parentId === "string" && b.parentId ? b.parentId : null;
+  if (parentId) assertPageReadable(user, livePage(parentId));
   const index = b.index === undefined || b.index === null ? undefined : Number(b.index);
   movePageTo(id, parentId, index);
-  return { ok: true, pages: livePages().map(pageDto) };
+  return { ok: true, pages: visibleLivePages(user).map(pageDto) };
 });
 
 app.post("/api/pages/reorder", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const ids = body(req).ids;
   if (!Array.isArray(ids) || ids.some((x: unknown) => typeof x !== "string")) {
     throw new HttpError(400, "BAD_ORDER", "排序参数无效");
   }
-  const live = db.prepare("SELECT id FROM pages WHERE deleted_at IS NULL").all() as { id: string }[];
+  const live = visibleLivePages(user);
   const liveIds = new Set(live.map((p) => p.id));
   if (ids.length !== live.length || new Set(ids).size !== ids.length || ids.some((id: string) => !liveIds.has(id))) {
     throw new HttpError(409, "ORDER_CONFLICT", "页面列表已发生变化，请刷新后重试");
@@ -737,16 +842,19 @@ app.post("/api/pages/reorder", async (req) => {
 app.get("/api/pages/:id", async (req) => {
   const user = requireUser(req);
   const page = livePage(String((req.params as any).id));
+  assertPageReadable(user, page);
   return { page: pageDto(page), role: pageRoleFor(user) };
 });
 
 app.patch("/api/pages/:id", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  assertPageReadable(user, page);
   const b = body(req);
   if (b.parentId !== undefined) {
     const parentId = typeof b.parentId === "string" && b.parentId ? b.parentId : null;
+    if (parentId) assertPageReadable(user, livePage(parentId));
     const index = b.index === undefined || b.index === null ? undefined : Number(b.index);
     movePageTo(id, parentId, index);
   }
@@ -760,9 +868,10 @@ app.patch("/api/pages/:id", async (req) => {
 });
 
 app.delete("/api/pages/:id", async (req, reply) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  assertPageReadable(user, page);
   const t = now();
   const descendants = liveDescendants(id);
   const ids = [id, ...descendants.map((p) => p.id)];
@@ -774,14 +883,17 @@ app.delete("/api/pages/:id", async (req, reply) => {
       revoke.run(t, pageId);
     }
   })();
-  for (const pageId of ids) disconnectPage(pageId);
+  for (const pageId of ids) {
+    cancelPublicExpiryTimer(pageId);
+    disconnectPage(pageId);
+  }
   return reply.send({ ok: true, deletedIds: ids });
 });
 
 // ───────────────────────── global search (v2) ─────────────────────────
 
 app.get("/api/search", async (req) => {
-  requireUser(req);
+  const user = requireUser(req);
   const rawQ: string = typeof (req.query as any).q === "string" ? (req.query as any).q : "";
   const q: string = rawQ.trim().slice(0, 120);
   if (!q) return { query: "", terms: [], results: [] };
@@ -793,13 +905,16 @@ app.get("/api/search", async (req) => {
     const pattern = `%${escapeLike(term)}%`;
     params.push(pattern, pattern);
   }
+  // Public pages stay searchable while valid; after expiry only the document admin can find them.
+  const visibilityFilter = " AND (p.public_expires_at IS NULL OR p.public_expires_at > ? OR p.created_by = ?)";
+  params.push(now(), user.id);
   params.push(`%${escapeLike(terms[0])}%`);
   params.push(limit);
   const rows = db
     .prepare(
       `SELECT p.*, COALESCE(s.text, '') AS search_text
        FROM pages p LEFT JOIN page_search s ON s.page_id = p.id
-       WHERE p.deleted_at IS NULL AND ${where}
+       WHERE p.deleted_at IS NULL AND ${where}${visibilityFilter}
        ORDER BY CASE WHEN p.title LIKE ?${LIKE_ESC} THEN 0 ELSE 1 END, p.updated_at DESC
        LIMIT ?`,
     )
@@ -842,9 +957,9 @@ function versionMeta(row: VersionRow) {
 const VERSION_SELECT = `SELECT v.*, u.name AS created_by_name FROM page_versions v LEFT JOIN users u ON u.id = v.created_by`;
 
 app.get("/api/pages/:id/versions", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const pageId = String((req.params as any).id);
-  livePage(pageId);
+  assertPageReadable(user, livePage(pageId));
   const rows = db
     .prepare(`${VERSION_SELECT} WHERE v.page_id = ? ORDER BY v.created_at DESC, v.rowid DESC LIMIT 100`)
     .all(pageId) as VersionRow[];
@@ -856,9 +971,9 @@ app.get("/api/pages/:id/versions", async (req) => {
 });
 
 app.get("/api/pages/:id/versions/:versionId", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const pageId = String((req.params as any).id);
-  livePage(pageId);
+  assertPageReadable(user, livePage(pageId));
   const versionId = String((req.params as any).versionId);
   const row = db.prepare(`${VERSION_SELECT} WHERE v.id = ? AND v.page_id = ?`).get(versionId, pageId) as VersionRow | undefined;
   if (!row) throw new HttpError(404, "VERSION_NOT_FOUND", "历史版本不存在或已被清理");
@@ -869,6 +984,7 @@ app.post("/api/pages/:id/versions", async (req, reply) => {
   const user = requireCanEdit(req);
   const pageId = String((req.params as any).id);
   const page = livePage(pageId);
+  assertPageReadable(user, page);
   // Frontend enforces a 3s cooldown on Ctrl/Cmd+S; keep a server-side guard for direct API bursts.
   if (!rateLimit(`manual-version:${user.id}:${pageId}`, 1, 2500)) {
     throw new HttpError(429, "TOO_MANY_SAVES", "保存过于频繁，请稍后再试");
@@ -890,6 +1006,7 @@ app.post("/api/pages/:id/versions/:versionId/restore", async (req) => {
   const user = requireCanEdit(req);
   const pageId = String((req.params as any).id);
   const page = livePage(pageId);
+  assertPageReadable(user, page);
   const versionId = String((req.params as any).versionId);
   const row = db.prepare("SELECT * FROM page_versions WHERE id = ? AND page_id = ?").get(versionId, pageId) as VersionRow | undefined;
   if (!row) throw new HttpError(404, "VERSION_NOT_FOUND", "历史版本不存在或已被清理");
@@ -955,16 +1072,18 @@ app.get("/api/backup", async (req, reply) => {
 // ───────────────────────── recycle bin (v2) ─────────────────────────
 
 app.get("/api/trash", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
+  const visibility = " AND (p.public_expires_at IS NULL OR p.public_expires_at > ? OR p.created_by = ?)";
+  const params: any[] = [now(), user.id];
   const rows = db
     .prepare(
       `SELECT p.id, p.title, p.deleted_at, p.created_at,
         (SELECT COUNT(*) FROM pages c WHERE c.deleted_at IS NOT NULL AND c.deleted_batch = p.id AND c.id <> p.id) AS child_count
        FROM pages p
-       WHERE p.deleted_at IS NOT NULL AND (p.deleted_batch = p.id OR p.deleted_batch IS NULL)
+       WHERE p.deleted_at IS NOT NULL AND (p.deleted_batch = p.id OR p.deleted_batch IS NULL)${visibility}
        ORDER BY p.deleted_at DESC`,
     )
-    .all() as { id: string; title: string; deleted_at: number; created_at: number; child_count: number }[];
+    .all(...params) as { id: string; title: string; deleted_at: number; created_at: number; child_count: number }[];
   return {
     retentionDays: config.trashRetentionDays,
     items: rows.map((r) => ({
@@ -978,12 +1097,13 @@ app.get("/api/trash", async (req) => {
 });
 
 app.post("/api/trash/:id/restore", async (req) => {
-  requireCanEdit(req);
+  const user = requireCanEdit(req);
   const id = String((req.params as any).id);
   const root = db
     .prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NOT NULL AND (deleted_batch = ? OR deleted_batch IS NULL)")
     .get(id, id) as PageRow | undefined;
   if (!root) throw new HttpError(404, "TRASH_NOT_FOUND", "回收站中没有这个页面");
+  assertPageReadable(user, root);
   const batch = root.deleted_batch
     ? (db.prepare("SELECT * FROM pages WHERE deleted_batch = ? AND deleted_at IS NOT NULL").all(id) as PageRow[])
     : [root];
@@ -1007,6 +1127,7 @@ app.post("/api/trash/:id/restore", async (req) => {
       db.prepare("UPDATE pages SET deleted_at = NULL, deleted_batch = NULL, updated_at = ? WHERE id = ?").run(t, p.id);
     }
   })();
+  for (const restoredId of ids) schedulePublicExpiryTimer(restoredId);
   return { ok: true, page: pageDto(livePage(id)), restoredIds: ids };
 });
 
@@ -1029,21 +1150,24 @@ app.delete("/api/trash/:id", async (req) => {
 // ───────────────────────── page shares (owner only) ─────────────────────────
 
 app.get("/api/pages/:id/shares", async (req) => {
-  requireOwner(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  requireDocumentAdmin(req, page);
   const rows = db.prepare("SELECT * FROM page_shares WHERE page_id = ? AND status = 'active'").all(id) as ShareRow[];
   const byRole: Record<string, any> = { view: null, edit: null };
   for (const r of rows) byRole[r.role] = shareLink(r);
-  return { shares: byRole };
+  return { shares: byRole, publicExpiresAt: page.public_expires_at ?? null };
 });
 
 app.post("/api/pages/:id/shares", async (req, reply) => {
-  const user = requireOwner(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  const user = requireDocumentAdmin(req, page);
   const role = body(req).role;
   if (!isShareRole(role)) throw new HttpError(400, "BAD_ROLE", "分享类型无效");
+  if (isPublicExpired(page)) {
+    throw new HttpError(409, PUBLIC_EXPIRED_CODE, "公开有效期已结束，请先重新设置有效期或关闭有效期");
+  }
   const existing = db
     .prepare("SELECT * FROM page_shares WHERE page_id = ? AND role = ? AND status = 'active'")
     .get(id, role) as ShareRow | undefined;
@@ -1058,9 +1182,9 @@ app.post("/api/pages/:id/shares", async (req, reply) => {
 });
 
 app.delete("/api/pages/:id/shares/:role", async (req, reply) => {
-  requireOwner(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  requireDocumentAdmin(req, page);
   const role = (req.params as any).role;
   if (!isShareRole(role)) throw new HttpError(400, "BAD_ROLE", "分享类型无效");
   db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = ? WHERE page_id = ? AND role = ? AND status = 'active'").run(
@@ -1073,11 +1197,14 @@ app.delete("/api/pages/:id/shares/:role", async (req, reply) => {
 });
 
 app.post("/api/pages/:id/shares/:role/rotate", async (req, reply) => {
-  const user = requireOwner(req);
   const id = String((req.params as any).id);
-  livePage(id);
+  const page = livePage(id);
+  const user = requireDocumentAdmin(req, page);
   const role = (req.params as any).role;
   if (!isShareRole(role)) throw new HttpError(400, "BAD_ROLE", "分享类型无效");
+  if (isPublicExpired(page)) {
+    throw new HttpError(409, PUBLIC_EXPIRED_CODE, "公开有效期已结束，请先重新设置有效期或关闭有效期");
+  }
   let shareId = "";
   db.transaction(() => {
     const t = now();
@@ -1096,20 +1223,71 @@ app.post("/api/pages/:id/shares/:role/rotate", async (req, reply) => {
   return reply.code(201).send({ share: shareLink(row) });
 });
 
+// ───────────────────────── public validity (owner only) ─────────────────────────
+
+app.put("/api/pages/:id/public-expiry", async (req) => {
+  const id = String((req.params as any).id);
+  const page = livePage(id);
+  requireDocumentAdmin(req, page);
+  const b = body(req);
+  if (!Object.prototype.hasOwnProperty.call(b, "expiresAt")) {
+    throw new HttpError(400, "BAD_EXPIRY", "缺少有效期设置");
+  }
+  const raw = b.expiresAt;
+  let expiresAt: number | null;
+  if (raw === null) {
+    expiresAt = null;
+  } else if (typeof raw === "number" && Number.isSafeInteger(raw) && raw > now()) {
+    expiresAt = raw;
+  } else if (typeof raw === "number" && Number.isFinite(raw) && raw <= now()) {
+    throw new HttpError(400, "EXPIRY_IN_PAST", "有效期必须晚于当前时间");
+  } else {
+    throw new HttpError(400, "BAD_EXPIRY", "有效期格式无效");
+  }
+  db.prepare("UPDATE pages SET public_expires_at = ? WHERE id = ?").run(expiresAt, id);
+  if (expiresAt === null) cancelPublicExpiryTimer(id);
+  else schedulePublicExpiryTimer(id);
+  const updated = livePage(id);
+  broadcastToPage(id, {
+    type: "superdoc:page",
+    pageId: id,
+    title: updated.title,
+    updatedAt: updated.updated_at,
+    publicExpiresAt: expiresAt,
+  });
+  return { ok: true, publicExpiresAt: expiresAt, expired: false, page: pageDto(updated) };
+});
+
 // ───────────────────────── assets (members) ─────────────────────────
 
 app.post("/api/assets", async (req, reply) => {
   const user = requireCanEdit(req);
   const pageId = String((req.query as any).pageId || "");
-  livePage(pageId);
+  assertPageReadable(user, livePage(pageId));
   return handleImageUpload(req, reply, { pageId, userId: user.id, shareId: null });
 });
 
 app.get("/api/assets/:id/content", async (req, reply) => {
-  requireUser(req);
+  const user = requireUser(req);
   const id = String((req.params as any).id);
   const asset = db.prepare("SELECT * FROM assets WHERE id = ?").get(id) as AssetRow | undefined;
   if (!asset) throw new HttpError(404, "ASSET_NOT_FOUND", "图片不存在");
+  // Members lose access to an expiring page's images together with the page itself. After expiry
+  // only that page's document admin can read them; an asset reused by another readable page
+  // remains available through that page. System-owner role gets no implicit bypass.
+  const readable = db
+    .prepare(
+      `SELECT 1 AS ok FROM page_assets pa JOIN pages p ON p.id = pa.page_id
+       WHERE pa.asset_id = ? AND p.deleted_at IS NULL
+         AND (p.public_expires_at IS NULL OR p.public_expires_at > ? OR p.created_by = ?) LIMIT 1`,
+    )
+    .get(id, now(), user.id);
+  if (!readable) {
+    const linkedLive = db
+      .prepare("SELECT 1 AS ok FROM page_assets pa JOIN pages p ON p.id = pa.page_id WHERE pa.asset_id = ? AND p.deleted_at IS NULL LIMIT 1")
+      .get(id);
+    if (linkedLive) throw new HttpError(403, PUBLIC_EXPIRED_CODE, PUBLIC_EXPIRED_MESSAGE);
+  }
   return sendAsset(req, reply, asset);
 });
 
@@ -1123,14 +1301,22 @@ app.post("/api/shares/resolve", async (req, reply) => {
   if (!share) throw new HttpError(404, "SHARE_INACTIVE", "分享链接已失效");
   const page = db.prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL").get(share.page_id) as PageRow | undefined;
   if (!page) throw new HttpError(404, "SHARE_INACTIVE", "分享链接已失效");
+  if (isPublicExpired(page)) throw new HttpError(410, PUBLIC_EXPIRED_CODE, PUBLIC_EXPIRED_MESSAGE);
   return reply
     .header("Set-Cookie", shareCookie(token))
-    .send({ role: share.role, pageId: share.page_id, title: page.title, token });
+    .send({ role: share.role, pageId: share.page_id, title: page.title, token, publicExpiresAt: page.public_expires_at ?? null });
 });
 
 app.get("/s/:token/api/page", async (req) => {
   const { share, page } = requireShare(req);
-  return { id: page.id, title: page.title, role: share.role, canEdit: share.role === "edit", updatedAt: page.updated_at };
+  return {
+    id: page.id,
+    title: page.title,
+    role: share.role,
+    canEdit: share.role === "edit",
+    updatedAt: page.updated_at,
+    publicExpiresAt: page.public_expires_at ?? null,
+  };
 });
 
 app.post("/s/:token/api/assets", async (req, reply) => {
@@ -1171,6 +1357,7 @@ app.server.on("upgrade", (req, socket, head) => {
   upstream.once("error", fail);
   socket.once("error", () => upstream.destroy());
   upstream.once("connect", () => {
+    trackCollabTunnel(socket as net.Socket, upstream);
     let raw = `${req.method || "GET"} ${rawUrl} HTTP/${req.httpVersion}\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
@@ -1229,7 +1416,9 @@ async function main() {
   const backfilled = backfillSearchIndex();
   if (backfilled > 0) console.log(`search index: backfilled ${backfilled} document(s)`);
   await startCollab();
+  scheduleAllPublicExpiryTimers();
   await app.listen({ port: config.port, host: config.host });
+  startDiagnostics(() => getCollabLiveRooms());
   console.log(`SuperDoc API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}`);
   // Recycle-bin retention: sweep on boot and every 6 hours; stale batches are purged with their orphaned assets.
   const sweep = () => {
@@ -1247,6 +1436,7 @@ let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopDiagnostics();
   app.log.info(`Shutting down (${signal})…`);
   try {
     await app.close();

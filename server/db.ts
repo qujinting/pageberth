@@ -84,6 +84,14 @@ try {
 } catch {
   /* column already exists */
 }
+try {
+  // Public sharing validity: NULL = never expires. When passed, only workspace administrators
+  // (role = owner) may read or edit the page; public links remain stored so an admin can extend
+  // the date or disable expiry again.
+  db.exec("ALTER TABLE pages ADD COLUMN public_expires_at INTEGER NULL");
+} catch {
+  /* column already exists */
+}
 db.exec(`
 CREATE TABLE IF NOT EXISTS page_search (
   page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
@@ -126,6 +134,7 @@ export interface PageRow {
   updated_at: number;
   deleted_at: number | null;
   deleted_batch: string | null;
+  public_expires_at: number | null;
 }
 
 export interface ShareRow {

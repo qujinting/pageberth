@@ -2701,41 +2701,279 @@ a.home-card:hover .home-card-arrow {
   gap: 8px;
   margin-top: 12px;
 }
-.share-expiry-input-wrap {
+.share-expiry-picker {
+  position: relative;
   flex: 1 1 230px;
   min-width: 0;
   display: flex;
+}
+.share-expiry-trigger {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  display: flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 9px;
+  padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--line-strong);
   background: var(--bg);
-  color: var(--text-3);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
-.share-expiry-input-wrap:focus-within {
+.share-expiry-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line-strong));
+  background: var(--bg-elevated);
+}
+.share-expiry-trigger:focus-visible {
+  outline: none;
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.share-expiry-input-wrap svg {
-  flex: none;
+.share-expiry-trigger.is-open {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.share-expiry-input-wrap input {
+.share-expiry-trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.share-expiry-trigger > svg:first-child {
+  flex: none;
+  color: var(--text-3);
+  transition: color 0.15s ease;
+}
+.share-expiry-trigger.is-open > svg:first-child {
+  color: var(--accent-text);
+}
+.share-expiry-trigger-value {
   flex: 1;
   min-width: 0;
-  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.share-expiry-trigger.is-empty .share-expiry-trigger-value {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.share-expiry-trigger-caret {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 0.16s ease, color 0.15s ease;
+}
+.share-expiry-trigger.is-open .share-expiry-trigger-caret {
+  transform: rotate(180deg);
+  color: var(--accent-text);
+}
+.share-expiry-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: 316px;
+  max-width: calc(100vw - 72px);
+  padding: 14px 14px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: expiryPop 0.16s ease both;
+}
+@keyframes expiryPop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.share-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.share-calendar-title {
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.share-calendar-nav {
+  width: 28px;
+  height: 28px;
   border: none;
-  outline: none;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-2);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.share-calendar-nav:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.share-calendar-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 11px;
+}
+.share-calendar-presets > span {
+  margin-right: 1px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.share-preset {
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.share-preset:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.share-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-top: 12px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.share-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-top: 4px;
+}
+.share-calendar-day {
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
   background: transparent;
   color: var(--text);
   font-size: 12.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color-scheme: inherit;
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
-.share-expiry-input-wrap:has(input:disabled) {
-  opacity: 0.6;
+.share-calendar-day:hover:not(:disabled):not(.is-selected) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.share-calendar-day.is-outside {
+  color: var(--text-3);
+  opacity: 0.55;
+}
+.share-calendar-day.is-today:not(.is-selected) {
+  color: var(--accent-text);
+  font-weight: 750;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.share-calendar-day.is-selected {
+  background: linear-gradient(180deg, #df8161 0%, #d47454 100%);
+  color: #fffaf6;
+  font-weight: 750;
+  opacity: 1;
+  box-shadow: 0 4px 10px rgba(196, 95, 64, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.share-calendar-day:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.share-calendar-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.share-time-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 11px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.share-time-label {
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.share-time-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.share-time-select-wrap select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 30px;
+  min-width: 58px;
+  padding: 0 24px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.share-time-select-wrap select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  background: var(--bg-elevated);
+}
+.share-time-select-wrap select:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.share-time-select-wrap select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.share-time-select-wrap > svg {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+  color: var(--text-3);
+}
+.share-time-colon {
+  margin: 0 -1px;
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--text-3);
+}
+.share-time-hint {
+  margin-left: auto;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 .share-expiry-save,
 .share-expiry-off {

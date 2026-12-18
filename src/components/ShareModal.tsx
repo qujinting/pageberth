@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api";
 import { useToast } from "../toast";
 import type { ShareLink, ShareRole, SharesState } from "../types";
 import { copyText } from "../utils";
+import { ExpiryDateTimePicker } from "./ExpiryDateTimePicker";
 import { Modal, Spinner } from "./ui";
 
 const CONFIG: Record<
@@ -32,13 +33,6 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function toLocalInputValue(ts: number | null): string {
-  if (ts === null) return "";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-}
-
 function formatExpiryTime(ts: number): string {
   const d = new Date(ts);
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
@@ -62,7 +56,7 @@ export function ShareModal({
   const [pending, setPending] = React.useState<Pending>(null);
   const [copied, setCopied] = React.useState<ShareRole | null>(null);
   const [publicExpiresAt, setPublicExpiresAt] = React.useState<number | null>(null);
-  const [expiryInput, setExpiryInput] = React.useState("");
+  const [expiryDraft, setExpiryDraft] = React.useState<number | null>(null);
   const [expiryTouched, setExpiryTouched] = React.useState(false);
   const [expiryBusy, setExpiryBusy] = React.useState(false);
   const [clock, setClock] = React.useState(() => Date.now());
@@ -81,7 +75,7 @@ export function ShareModal({
         setShares({ view: data.shares.view ?? null, edit: data.shares.edit ?? null });
         const expiresAt = data.publicExpiresAt ?? null;
         setPublicExpiresAt(expiresAt);
-        setExpiryInput(toLocalInputValue(expiresAt));
+        setExpiryDraft(expiresAt);
         setExpiryTouched(false);
       })
       .catch((err) => {
@@ -103,9 +97,10 @@ export function ShareModal({
   }, [open]);
 
   const expiryExpired = publicExpiresAt !== null && publicExpiresAt <= clock;
-  const chosenExpiry = expiryInput ? new Date(expiryInput).getTime() : NaN;
-  const chosenExpiryValid = Number.isFinite(chosenExpiry) && chosenExpiry > clock;
+  const chosenExpiry = expiryDraft;
+  const chosenExpiryValid = chosenExpiry !== null && Number.isFinite(chosenExpiry) && chosenExpiry > clock;
   const chosenExpiryChanged =
+    chosenExpiry !== null &&
     Number.isFinite(chosenExpiry) &&
     (publicExpiresAt === null || Math.floor(chosenExpiry / 1000) !== Math.floor(publicExpiresAt / 1000));
   const canSaveExpiry = chosenExpiryValid && chosenExpiryChanged && !expiryBusy;
@@ -120,7 +115,7 @@ export function ShareModal({
       });
       const saved = data.publicExpiresAt ?? null;
       setPublicExpiresAt(saved);
-      setExpiryInput(toLocalInputValue(saved));
+      setExpiryDraft(saved);
       setExpiryTouched(false);
       setClock(Date.now());
       if (saved === null) toast.success("已关闭公开有效期，只读与可编辑分享恢复长期有效");
@@ -250,21 +245,14 @@ export function ShareModal({
             </div>
 
             <div className="share-expiry-controls">
-              <label className="share-expiry-input-wrap">
-                <CalendarClock size={15} />
-                <input
-                  type="datetime-local"
-                  step={1}
-                  value={expiryInput}
-                  min={toLocalInputValue(clock)}
-                  onChange={(e) => {
-                    setExpiryTouched(true);
-                    setExpiryInput(e.target.value);
-                  }}
-                  disabled={expiryBusy}
-                  aria-label="公开有效期截止时间"
-                />
-              </label>
+              <ExpiryDateTimePicker
+                value={expiryDraft}
+                disabled={expiryBusy}
+                onChange={(ts) => {
+                  setExpiryTouched(true);
+                  setExpiryDraft(ts);
+                }}
+              />
               <button
                 type="button"
                 className="btn btn-secondary btn-sm share-expiry-save"
@@ -284,7 +272,7 @@ export function ShareModal({
                 </button>
               )}
             </div>
-            {!expiryBusy && expiryTouched && Number.isFinite(chosenExpiry) && chosenExpiry <= clock && (
+            {!expiryBusy && expiryTouched && chosenExpiry !== null && Number.isFinite(chosenExpiry) && chosenExpiry <= clock && (
               <div className="share-expiry-tip">截止时间必须晚于当前时间。</div>
             )}
             {expiryExpired && (

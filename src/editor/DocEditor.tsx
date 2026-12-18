@@ -16,6 +16,8 @@ import {
   prepareExportImages,
   restoreExportImages,
 } from "./blocks";
+import { htmlTableToTsv, isTableCopySelection } from "./tableCopy";
+import { MAX_PASTED_COLS, MAX_PASTED_ROWS, parseSpreadsheetClipboard, spreadsheetToTableBlock } from "./tablePaste";
 
 export type CollabStatus = "connecting" | "synced" | "reconnecting" | "error";
 
@@ -41,6 +43,72 @@ export interface DocEditorProps {
 
 const ASSET_SCHEME = "superdoc-asset://";
 const FONT_STACK = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+
+function blockInlineText(content: any): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part: any) => {
+      if (typeof part === "string") return part;
+      if (part?.type === "text") return part.text || "";
+      if (Array.isArray(part?.content)) return blockInlineText(part.content);
+      return "";
+    })
+    .join("");
+}
+
+/**
+ * Convert spreadsheet clipboard TSV (Excel / WPS / Google Sheets) into a native BlockNote table.
+ * Email/chat tables with normal HTML but no tab-separated plain text, images/files, and pastes
+ * inside an existing table cell continue through BlockNote's default paste pipeline.
+ */
+function handleSpreadsheetPaste(ctx: any, notify?: (message: string) => void): boolean | undefined {
+  try {
+    const event: ClipboardEvent | undefined = ctx?.event;
+    const target: any = ctx?.editor;
+    const dt = event?.clipboardData;
+    if (!event || !target?.isEditable || !dt) return undefined;
+    if (dt.files && dt.files.length > 0) return undefined;
+    const plain = dt.getData("text/plain") || "";
+    if (!plain) return undefined;
+    const grid = parseSpreadsheetClipboard(plain);
+    if (!grid) return undefined;
+    const block = target.getTextCursorPosition?.()?.block;
+    // Inside a table, keep native cell-paste behavior instead of nesting a new table.
+    if (!block || block.type === "table") return undefined;
+    if (grid.rows.length > MAX_PASTED_ROWS || grid.cols > MAX_PASTED_COLS) {
+      notify?.(`一次最多粘贴 ${MAX_PASTED_ROWS} 行 × ${MAX_PASTED_COLS} 列，请缩小复制范围后分批粘贴`);
+      event.preventDefault();
+      return true;
+    }
+    const tableBlock = spreadsheetToTableBlock(grid);
+    const trailingParagraph = { type: "paragraph", content: [] };
+    const isBlankParagraph =
+      block.type === "paragraph" &&
+      blockInlineText(block.content).trim() === "" &&
+      (!block.children || block.children.length === 0);
+    let inserted: any[] = [];
+    if (isBlankParagraph) {
+      const result = target.replaceBlocks([block.id], [tableBlock, trailingParagraph]);
+      inserted = result?.insertedBlocks || [];
+    } else {
+      inserted = target.insertBlocks([tableBlock, trailingParagraph], block.id, "after") || [];
+    }
+    event.preventDefault();
+    const trailing = inserted[inserted.length - 1];
+    if (trailing?.id) {
+      try {
+        target.setTextCursorPosition(trailing.id, "start");
+      } catch {
+        /* cursor placement is best-effort */
+      }
+    }
+    return true;
+  } catch (err) {
+    console.error("spreadsheet paste failed", err);
+    return undefined;
+  }
+}
 
 const bnTheme = {
   light: {
@@ -112,6 +180,7 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
   const voterKey = `${mode === "member" ? "u" : "g"}:${user.id}`;
   const cb = React.useRef({ onPresence, onStatus, onAuthError, onError });
   cb.current = { onPresence, onStatus, onAuthError, onError };
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
   const identity = React.useRef<{ id: string; name: string; color: string; device?: string }>({
     id: user.id,
     name: user.name,
@@ -264,6 +333,13 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
       },
       uploadFile,
       resolveFileUrl,
+      // Supplying a custom pasteHandler replaces BlockNote's built-in one, so every non-TSV paste
+      // must explicitly fall back to defaultPasteHandler() to keep normal rich-text/HTML/Markdown paste.
+      pasteHandler: (ctx: any) => {
+        const handled = handleSpreadsheetPaste(ctx, (message) => cb.current.onError?.(message));
+        if (handled === true) return true;
+        return ctx.defaultPasteHandler();
+      },
     } as any),
     [collab],
   );
@@ -308,9 +384,32 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
     };
   }, [editor, apiRef]);
 
+  React.useEffect(() => {
+    // Runs in the bubble phase after ProseMirror has filled the clipboard with its table HTML.
+    // Add TSV to text/plain for copied table cells / table blocks so spreadsheet apps split cells.
+    const root = wrapperRef.current;
+    if (!root || !editor) return;
+    const onCopy = (event: ClipboardEvent) => {
+      try {
+        const dt = event.clipboardData;
+        if (!dt) return;
+        const state = (editor as any).prosemirrorState || (editor as any)._tiptapEditor?.state;
+        if (!isTableCopySelection(state?.selection)) return;
+        const html = dt.getData("text/html");
+        if (!html) return;
+        const tsv = htmlTableToTsv(html);
+        if (tsv) dt.setData("text/plain", tsv);
+      } catch (err) {
+        console.error("table copy formatting failed", err);
+      }
+    };
+    root.addEventListener("copy", onCopy);
+    return () => root.removeEventListener("copy", onCopy);
+  }, [editor]);
+
   return (
     <EditorUiContext.Provider value={{ theme, canEdit, voterKey, mode, role }}>
-      <div className={`sd-editor ${canEdit ? "" : "is-readonly"}`}>
+      <div className={`sd-editor ${canEdit ? "" : "is-readonly"}`} ref={wrapperRef}>
         <BlockNoteContext.Provider value={{ colorSchemePreference: theme }}>
           <BlockNoteView editor={editor} theme={bnTheme as any} editable={canEdit} slashMenu={false}>
             <SuggestionMenuController

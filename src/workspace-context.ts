@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { PageMeta, User } from "./types";
+import type { CreatePageOptions } from "./templates";
 
 export interface WorkspaceCtx {
   user: User;
@@ -8,7 +9,8 @@ export interface WorkspaceCtx {
   canEdit: boolean;
   refreshPages: () => Promise<void>;
   patchPage: (id: string, patch: Partial<PageMeta>) => void;
-  createPage: (parentId?: string | null) => Promise<void>;
+  createPage: (parentId?: string | null, options?: CreatePageOptions) => Promise<void>;
+  openTemplatePicker: (parentId?: string | null) => void;
   movePage: (id: string, parentId: string | null, index?: number) => Promise<boolean>;
   renamePage: (id: string, title: string) => Promise<boolean>;
   deletePage: (id: string) => Promise<void>;

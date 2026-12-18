@@ -5,12 +5,14 @@ import { useAuth } from "../auth";
 import { CommandPalette } from "../components/CommandPalette";
 import { MemberModal } from "../components/MemberModal";
 import { Sidebar } from "../components/Sidebar";
+import { TemplatePickerModal } from "../components/TemplatePickerModal";
 import { TrashModal } from "../components/TrashModal";
 import { ConfirmDialog } from "../components/ui";
 import { useToast } from "../toast";
 import type { PageMeta, User } from "../types";
 import { useDarkTheme } from "../utils";
 import { WorkspaceContext, type WorkspaceCtx } from "../workspace-context";
+import type { CreatePageOptions } from "../templates";
 
 export default function Workspace() {
   const { user, refresh: refreshAuth } = useAuth();
@@ -22,6 +24,7 @@ export default function Workspace() {
   const [memberOpen, setMemberOpen] = React.useState(false);
   const [trashOpen, setTrashOpen] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
+  const [templateParentId, setTemplateParentId] = React.useState<string | null | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<PageMeta | null>(null);
   const [deleting, setDeleting] = React.useState(false);
@@ -99,16 +102,21 @@ export default function Workspace() {
   const openPalette = React.useCallback(() => setPaletteOpen(true), []);
   const closePalette = React.useCallback(() => setPaletteOpen(false), []);
 
-  const createPage = React.useCallback(async (parentId: string | null = null) => {
+  const createPage = React.useCallback(async (parentId: string | null = null, options?: CreatePageOptions) => {
     try {
-      const data = await api<{ page: PageMeta }>("/api/pages", { method: "POST", json: { parentId } });
+      const payload: Record<string, unknown> = { parentId };
+      if (options?.title) payload.title = options.title;
+      const data = await api<{ page: PageMeta }>("/api/pages", { method: "POST", json: payload });
       setPages((list) => [...list, data.page]);
       setSidebarOpen(false);
-      navigate(`/app/pages/${data.page.id}`, { state: { isNew: true } });
+      const templateBlocks = options?.templateId && Array.isArray(options.blocks) && options.blocks.length ? options.blocks : undefined;
+      navigate(`/app/pages/${data.page.id}`, { state: { isNew: !templateBlocks, templateBlocks } });
     } catch (err) {
       toast.error(errorMessage(err));
     }
   }, [navigate, toast]);
+
+  const openTemplatePicker = React.useCallback((parentId: string | null = null) => setTemplateParentId(parentId), []);
 
   const renamePage = React.useCallback(
     async (id: string, title: string): Promise<boolean> => {
@@ -211,6 +219,7 @@ export default function Workspace() {
     refreshPages,
     patchPage,
     createPage,
+    openTemplatePicker,
     movePage,
     renamePage,
     deletePage,
@@ -236,6 +245,11 @@ export default function Workspace() {
         <MemberModal open={memberOpen} onClose={() => setMemberOpen(false)} />
         <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
         <CommandPalette open={paletteOpen} onClose={closePalette} />
+        <TemplatePickerModal
+          open={templateParentId !== undefined}
+          parentId={templateParentId ?? null}
+          onClose={() => setTemplateParentId(undefined)}
+        />
         <ConfirmDialog
           open={Boolean(deleteTarget)}
           title="把页面移入回收站？"

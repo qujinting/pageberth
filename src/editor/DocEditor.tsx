@@ -25,6 +25,11 @@ export interface DocEditorApi {
   blocksToMarkdown: () => string;
   blocksToHTML: () => string;
   getBlocks: () => any[];
+  /**
+   * Populate a freshly created, still-empty page with template blocks.
+   * Returns false if the document already has content (never overwrites user edits).
+   */
+  applyTemplate: (blocks: any[]) => boolean;
 }
 
 export interface DocEditorProps {
@@ -429,6 +434,11 @@ export function DocEditor({
 
   React.useEffect(() => {
     if (!apiRef) return;
+    const stripIds = (list: any[]): any[] =>
+      (Array.isArray(list) ? list : []).map((block) => {
+        const { id: _drop, children, ...rest } = block || {};
+        return { ...rest, children: stripIds(children || []) };
+      });
     const api: DocEditorApi = {
       // Replace React custom blocks with standard blocks for the Markdown pass (lossy exporter).
       blocksToMarkdown: () => {
@@ -440,6 +450,34 @@ export function DocEditor({
         return restoreExportImages(editor.blocksToHTMLLossy(prepared.blocks), prepared.replacements);
       },
       getBlocks: () => editor.document,
+      applyTemplate: (blocks: any[]) => {
+        try {
+          const current = editor.document || [];
+          const isEmpty =
+            current.length === 0 ||
+            current.every(
+              (b: any) =>
+                b.type === "paragraph" &&
+                blockInlineText(b.content).trim() === "" &&
+                (!b.children || b.children.length === 0),
+            );
+          if (!isEmpty || !Array.isArray(blocks) || blocks.length === 0) return false;
+          const ids = current.map((b: any) => b.id);
+          const prepared = stripIds(blocks);
+          if (ids.length) editor.replaceBlocks(ids, prepared);
+          else editor.insertBlocks(prepared, current[0], "before");
+          try {
+            const last = editor.document?.[editor.document.length - 1];
+            if (last) editor.setTextCursorPosition(last.id, "end");
+          } catch {
+            /* last block may not hold inline content */
+          }
+          return true;
+        } catch (err) {
+          console.error("apply template failed", err);
+          return false;
+        }
+      },
     };
     apiRef.current = api;
     return () => {

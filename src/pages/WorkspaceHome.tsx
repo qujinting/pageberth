@@ -6,6 +6,7 @@ import {
   FilePlus2,
   FileText,
   Image as ImageIcon,
+  LayoutTemplate,
   Lock,
   Menu,
   Plus,
@@ -60,9 +61,14 @@ export default function WorkspaceHome() {
                   : "这里是团队共同书写的地方。你可以浏览并阅读工作区里的所有页面。"}
               </p>
               {ws.canEdit ? (
-                <button type="button" className="btn btn-primary btn-lg" onClick={() => void ws.createPage()}>
-                  <Plus size={18} /> 新建一页
-                </button>
+                <div className="home-hero-actions">
+                  <button type="button" className="btn btn-primary btn-lg" onClick={() => void ws.createPage()}>
+                    <Plus size={18} /> 新建一页
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-lg" onClick={() => ws.openTemplatePicker()}>
+                    <LayoutTemplate size={18} /> 从模板新建
+                  </button>
+                </div>
               ) : (
                 <div className="viewer-note">
                   <Lock size={15} /> 你当前是只读成员，如需编辑页面，请联系管理员调整角色。
@@ -101,9 +107,14 @@ export default function WorkspaceHome() {
                 <h3>这里还是一张白纸</h3>
                 <p>{ws.canEdit ? "创建第一页，把脑海里的想法落下来。" : "管理员还没有创建页面，稍后再来看看。"}</p>
                 {ws.canEdit && (
-                  <button type="button" className="btn btn-primary" onClick={() => void ws.createPage()}>
-                    <Plus size={16} /> 新建页面
-                  </button>
+                  <div className="home-empty-actions">
+                    <button type="button" className="btn btn-primary" onClick={() => void ws.createPage()}>
+                      <Plus size={16} /> 新建页面
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => ws.openTemplatePicker()}>
+                      <LayoutTemplate size={16} /> 从模板新建
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (
@@ -133,7 +144,7 @@ export default function WorkspaceHome() {
               </span>
               <div>
                 <strong>输入 / 唤起菜单</strong>
-                <p>标题、待办、引用、代码块，还有投票和图表，都在这里。</p>
+                <p>标题、待办、提示框、状态徽章、进度条、投票和图表，都在这里。</p>
               </div>
             </div>
             <div className="home-tip">

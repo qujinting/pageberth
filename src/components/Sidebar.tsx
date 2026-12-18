@@ -10,6 +10,7 @@ import {
   FileText,
   FolderInput,
   GripVertical,
+  LayoutTemplate,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -567,9 +568,14 @@ export function Sidebar({
       </div>
 
       {ws.canEdit && (
-        <button type="button" className="side-new-btn" onClick={() => void ws.createPage()}>
-          <Plus size={16} /> 新建页面
-        </button>
+        <>
+          <button type="button" className="side-new-btn" onClick={() => void ws.createPage()}>
+            <Plus size={16} /> 新建页面
+          </button>
+          <button type="button" className="side-new-btn side-template-btn" onClick={() => ws.openTemplatePicker()}>
+            <LayoutTemplate size={16} /> 从模板新建
+          </button>
+        </>
       )}
 
       <div className="sidebar-foot">

@@ -14,6 +14,7 @@ import {
   FileText,
   History,
   Layers,
+  LayoutTemplate,
   Lock,
   Menu,
   Pencil,
@@ -25,6 +26,7 @@ import {
 import { ApiError, api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { ShareModal } from "../components/ShareModal";
+import { SaveTemplateModal } from "../components/SaveTemplateModal";
 import { Avatar, Spinner } from "../components/ui";
 import { VersionHistoryModal } from "../components/VersionHistoryModal";
 import { DocEditor, type CollabStatus, type DocEditorApi } from "../editor/DocEditor";
@@ -65,7 +67,7 @@ export default function PageView() {
   const ws = useWorkspace();
   const toast = useToast();
   const navigate = useNavigate();
-  const location = useLocation() as { state?: { isNew?: boolean } };
+  const location = useLocation() as { state?: { isNew?: boolean; templateBlocks?: any[] } };
   const { refresh: refreshAuth, logout } = useAuth();
   const now = useNow();
 
@@ -78,14 +80,17 @@ export default function PageView() {
   const [shareOpen, setShareOpen] = React.useState(false);
   const [presence, setPresence] = React.useState<PresenceUser[]>([]);
   const [collabStatus, setCollabStatus] = React.useState<CollabStatus>("connecting");
+  const [syncedPageId, setSyncedPageId] = React.useState<string | null>(null);
   const [collabError, setCollabError] = React.useState<string | null>(null);
   const [exportOpen, setExportOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [connectionInterrupted, setConnectionInterrupted] = React.useState(false);
   const [accessExpired, setAccessExpired] = React.useState(false);
 
   const editorApiRef = React.useRef<DocEditorApi | null>(null);
+  const templateAppliedRef = React.useRef(false);
   const exportWrapRef = React.useRef<HTMLDivElement>(null);
   const titleRef = React.useRef<HTMLTextAreaElement>(null);
   const timerRef = React.useRef<number | null>(null);
@@ -159,7 +164,9 @@ export default function PageView() {
     titleSeqRef.current += 1;
     setPresence([]);
     setCollabStatus("connecting");
+    setSyncedPageId(null);
     setCollabError(null);
+    templateAppliedRef.current = false;
     pendingRef.current = null;
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
@@ -232,6 +239,22 @@ export default function PageView() {
     };
   }, [pageId]);
 
+  // A page created from a template starts empty on the collaboration server. As soon as the
+  // editor has synced and is ready, fill it once with the template's blocks. applyTemplate
+  // refuses to overwrite a document that already has content, so a refresh or a second tab
+  // can never duplicate or clobber edits.
+  React.useEffect(() => {
+    // Guard against the previous page's stale "synced" status: the new editor mounts while the
+    // old state is still in this render, and inserting before its own sync could be overwritten.
+    if (collabStatus !== "synced" || syncedPageId !== pageId || loading || !ws.canEdit) return;
+    const blocks = location.state?.templateBlocks;
+    if (!Array.isArray(blocks) || blocks.length === 0 || templateAppliedRef.current) return;
+    const editorApi = editorApiRef.current;
+    if (!editorApi) return;
+    templateAppliedRef.current = true;
+    editorApi.applyTemplate(blocks);
+  }, [collabStatus, syncedPageId, loading, ws.canEdit, location.state, pageId]);
+
   // Keep in sync when the title is renamed from the sidebar while the page is open.
   const contextTitle = ws.pages.find((p) => p.id === pageId)?.title;
   React.useEffect(() => {
@@ -244,12 +267,39 @@ export default function PageView() {
     }
   }, [contextTitle, page]);
 
-  // Auto-grow title textarea.
+  // Auto-grow title textarea. Besides text changes, refit when the viewport/column width changes
+  // and once the self-hosted document font slices finish loading (monospace glyphs are wider and
+  // can turn a previously single-line title into two lines, especially on phones).
   React.useEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(48, el.scrollHeight)}px`;
+    let disposed = false;
+    let lastWidth = el.clientWidth;
+    const fit = () => {
+      if (disposed) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.max(48, el.scrollHeight)}px`;
+      lastWidth = el.clientWidth;
+    };
+    fit();
+    const onResize = () => fit();
+    window.addEventListener("resize", onResize);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(() => {
+        if (el.clientWidth !== lastWidth) fit();
+      });
+      observer.observe(el);
+    }
+    const fonts = (document as any).fonts as FontFaceSet | undefined;
+    if (fonts?.ready) void fonts.ready.then(() => fit()).catch(() => undefined);
+    fonts?.addEventListener?.("loadingdone", fit);
+    return () => {
+      disposed = true;
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+      fonts?.removeEventListener?.("loadingdone", fit);
+    };
   }, [title, loading]);
 
   const commitTitle = React.useCallback(
@@ -834,6 +884,27 @@ export default function PageView() {
                     <small>.json · 保留完整块结构与投票/图表数据</small>
                   </span>
                 </button>
+                {ws.canEdit && page && (
+                  <>
+                    <div className="export-menu-divider" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportOpen(false);
+                        setSaveTemplateOpen(true);
+                      }}
+                    >
+                      <span className="export-menu-icon template">
+                        <LayoutTemplate size={17} />
+                      </span>
+                      <span className="export-menu-text">
+                        <strong>保存为模板…</strong>
+                        <small>把当前页面存为团队模板，新建页面时一键复用</small>
+                      </span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -958,7 +1029,11 @@ export default function PageView() {
                 user={{ id: ws.user.id, name: ws.user.name, color: colorFor(ws.user.id) }}
                 theme={ws.themeDark ? "dark" : "light"}
                 onPresence={setPresence}
-                onStatus={(s) => setCollabStatus(s)}
+                onStatus={(s) => {
+                  setCollabStatus(s);
+                  if (s === "synced") setSyncedPageId(pageId);
+                  else setSyncedPageId((prev) => (prev === pageId ? null : prev));
+                }}
                 onLocalChange={handleLocalChange}
                 onRemoteChange={handleRemoteContentChange}
                 onStored={handleStored}
@@ -981,6 +1056,14 @@ export default function PageView() {
 
       {shareOpen && page && (
         <ShareModal open={shareOpen} onClose={() => setShareOpen(false)} pageId={page.id} pageTitle={displayTitle} />
+      )}
+      {page && (
+        <SaveTemplateModal
+          open={saveTemplateOpen}
+          pageTitle={displayTitle || page.title}
+          getBlocks={() => editorApiRef.current?.getBlocks() ?? null}
+          onClose={() => setSaveTemplateOpen(false)}
+        />
       )}
       {page && (
         <VersionHistoryModal

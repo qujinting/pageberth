@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173,
     watch: {
       // Editing tools briefly create/remove dot-tmpdir folders; watching them can crash chokidar on Windows.
-      ignored: ["**/*.tmpdir/**", "**/.dsh/**", "**/dist/**", "**/data-dev/**", "**/.deploy-stage/**"],
+      ignored: ["**/*.tmpdir/**", "**/.dsh/**", "**/dist/**", "**/data-dev/**", "**/.deploy-stage/**", "**/public/fonts/**"],
     },
     proxy: {
       "/api": { target: "http://127.0.0.1:3100", changeOrigin: false },

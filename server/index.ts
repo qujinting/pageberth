@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
 import { config } from "./config";
-import { db, now, type AssetRow, type PageRow, type ShareRow, type UserRow, type ShareRole, type Role } from "./db";
+import { db, now, type AssetRow, type PageRow, type ShareRow, type TemplateRow, type UserRow, type ShareRole, type Role } from "./db";
 import {
   badOrigin,
   createSession,
@@ -890,6 +890,170 @@ app.delete("/api/pages/:id", async (req, reply) => {
   return reply.send({ ok: true, deletedIds: ids });
 });
 
+// ───────────────────────── page templates ─────────────────────────
+
+const TEMPLATE_BLOCK_LIMIT = 400;
+const TEMPLATE_MAX_BYTES = 512 * 1024;
+const TEMPLATE_MAX_COUNT = 50;
+const TEMPLATE_PLAIN_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "bulletListItem",
+  "numberedListItem",
+  "checkListItem",
+  "quote",
+  "codeBlock",
+  "divider",
+  "table",
+  "toggleListItem",
+  "callout",
+  "status",
+  "progress",
+  "poll",
+  "chart",
+]);
+
+/**
+ * Server-side whitelist for custom template snapshots. Keeps only block types this app renders,
+ * removes media blocks (asset ids are page-scoped and would not resolve on a new page), clears
+ * poll votes and resets transient UI state in callouts.
+ */
+function sanitizeTemplateBlocks(raw: unknown): any[] {
+  let count = 0;
+  const walk = (list: unknown, depth: number): any[] => {
+    if (!Array.isArray(list) || depth > 12) return [];
+    const out: any[] = [];
+    for (const item of list) {
+      if (count >= TEMPLATE_BLOCK_LIMIT) break;
+      if (!item || typeof item !== "object") continue;
+      const block = item as Record<string, any>;
+      const type = typeof block.type === "string" ? block.type : "";
+      if (!type) continue;
+      count += 1;
+      const rawChildren = Array.isArray(block.children) ? block.children : [];
+      if (type === "image" || type === "file" || type === "audio" || type === "video") {
+        out.push({
+          type: "paragraph",
+          content: "（图片或附件不会随模板复制，请在新页面重新添加）",
+          children: walk(rawChildren, depth + 1),
+        });
+        continue;
+      }
+      if (!TEMPLATE_PLAIN_TYPES.has(type)) {
+        // Unknown/custom block from a newer version: keep its readable children instead of crashing.
+        const kept = walk(rawChildren, depth + 1);
+        if (kept.length) out.push(...kept);
+        continue;
+      }
+      const rawProps = block.props && typeof block.props === "object" && !Array.isArray(block.props) ? block.props : {};
+      let props: Record<string, any>;
+      if (type === "poll") {
+        props = {
+          question: typeof rawProps.question === "string" ? rawProps.question.slice(0, 200) : "你更倾向哪个方案？",
+          options: typeof rawProps.options === "string" ? rawProps.options.slice(0, 8000) : "[]",
+          multiple: Boolean(rawProps.multiple),
+          votes: "{}",
+          publicEdit: Boolean(rawProps.publicEdit),
+        };
+      } else if (type === "chart") {
+        props = {
+          title: typeof rawProps.title === "string" ? rawProps.title.slice(0, 120) : "数据图表",
+          chartType: rawProps.chartType === "line" || rawProps.chartType === "pie" ? rawProps.chartType : "bar",
+          data: typeof rawProps.data === "string" ? rawProps.data.slice(0, 20000) : "[]",
+        };
+      } else if (type === "callout") {
+        props = {
+          tone: rawProps.tone === "warning" || rawProps.tone === "success" || rawProps.tone === "todo" ? rawProps.tone : "info",
+          title: typeof rawProps.title === "string" ? rawProps.title.slice(0, 60) : "提示",
+          collapsed: false,
+        };
+      } else if (type === "status") {
+        props = {
+          tone: rawProps.tone === "gray" || rawProps.tone === "green" || rawProps.tone === "amber" || rawProps.tone === "red" ? rawProps.tone : "blue",
+        };
+      } else if (type === "progress") {
+        const n = Number(rawProps.value);
+        props = {
+          label: typeof rawProps.label === "string" ? rawProps.label.slice(0, 60) : "项目进度",
+          value: Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0,
+        };
+      } else {
+        props = { ...rawProps };
+      }
+      const copy: Record<string, any> = { type, props, children: walk(rawChildren, depth + 1) };
+      if (block.content !== undefined) copy.content = block.content;
+      out.push(copy);
+    }
+    return out;
+  };
+  return walk(raw, 0);
+}
+
+function templateDto(row: TemplateRow) {
+  let blocks: any[] = [];
+  try {
+    const parsed = JSON.parse(row.blocks_json);
+    if (Array.isArray(parsed)) blocks = parsed;
+  } catch {
+    /* corrupted snapshot behaves like an empty template */
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    title: row.title,
+    icon: "custom",
+    builtin: false,
+    blocks,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+app.get("/api/templates", async (req) => {
+  requireUser(req);
+  const rows = db.prepare("SELECT * FROM page_templates ORDER BY updated_at DESC, rowid DESC").all() as TemplateRow[];
+  return { templates: rows.map(templateDto) };
+});
+
+app.post("/api/templates", async (req, reply) => {
+  const user = requireCanEdit(req);
+  const b = body(req);
+  const name = cleanText(b.name, 40);
+  if (!name) throw new HttpError(400, "TEMPLATE_NAME_REQUIRED", "请填写模板名称");
+  const title = cleanText(b.title, 200) || name;
+  const description = cleanText(b.description, 200);
+  const blocks = sanitizeTemplateBlocks(b.blocks);
+  if (!blocks.length) throw new HttpError(400, "TEMPLATE_EMPTY", "模板内容为空，无法保存");
+  const blocksJson = JSON.stringify(blocks);
+  if (Buffer.byteLength(blocksJson, "utf8") > TEMPLATE_MAX_BYTES) {
+    throw new HttpError(413, "TEMPLATE_TOO_LARGE", "模板内容过多，请精简后重试");
+  }
+  const existing = db.prepare("SELECT COUNT(*) AS c FROM page_templates").get() as { c: number };
+  if (existing.c >= TEMPLATE_MAX_COUNT) {
+    throw new HttpError(409, "TEMPLATE_LIMIT", `模板数量已达上限（${TEMPLATE_MAX_COUNT} 个），请先删除不再使用的模板`);
+  }
+  const id = randomId();
+  const t = now();
+  db.prepare(
+    "INSERT INTO page_templates (id, name, description, title, blocks_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(id, name, description, title, blocksJson, user.id, t, t);
+  const row = db.prepare("SELECT * FROM page_templates WHERE id = ?").get(id) as TemplateRow;
+  return reply.code(201).send({ template: templateDto(row) });
+});
+
+app.delete("/api/templates/:id", async (req, reply) => {
+  const user = requireCanEdit(req);
+  const id = String((req.params as any).id);
+  const row = db.prepare("SELECT * FROM page_templates WHERE id = ?").get(id) as TemplateRow | undefined;
+  if (!row) throw new HttpError(404, "TEMPLATE_NOT_FOUND", "模板不存在或已被删除");
+  if (user.role !== "owner" && row.created_by !== user.id) {
+    throw new HttpError(403, "FORBIDDEN", "只能删除自己创建的模板");
+  }
+  db.prepare("DELETE FROM page_templates WHERE id = ?").run(id);
+  return reply.send({ ok: true });
+});
+
 // ───────────────────────── global search (v2) ─────────────────────────
 
 app.get("/api/search", async (req) => {
@@ -1382,7 +1546,8 @@ if (fs.existsSync(indexHtml)) {
     index: false,
     cacheControl: false,
     setHeaders(res, filePath) {
-      if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+      const immutableFontSlice = filePath.includes(`${path.sep}fonts${path.sep}`) && filePath.endsWith(".woff2");
+      if (filePath.includes(`${path.sep}assets${path.sep}`) || immutableFontSlice) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       } else {
         res.setHeader("Cache-Control", "no-cache");

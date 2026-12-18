@@ -14,14 +14,20 @@ import {
   BarChart3,
   Check,
   ChartColumnBig,
+  ChevronDown,
+  CircleCheck,
+  Gauge,
   Globe,
+  Info,
   LineChart as LineChartIcon,
   ListChecks,
+  ListTodo,
   Lock,
   Pencil,
   PieChart as PieChartIcon,
   Plus,
   Trash2,
+  TriangleAlert,
   Users,
   X,
 } from "lucide-react";
@@ -765,6 +771,416 @@ export const ChartBlock = createReactBlockSpec(
   },
 );
 
+// ───────────────────────────── Callout block ─────────────────────────────
+
+type CalloutTone = "info" | "warning" | "success" | "todo";
+
+const CALLOUT_TONES: { id: CalloutTone; label: string; icon: React.ReactNode }[] = [
+  { id: "info", label: "信息", icon: <Info size={18} /> },
+  { id: "warning", label: "注意", icon: <TriangleAlert size={18} /> },
+  { id: "success", label: "成功", icon: <CircleCheck size={18} /> },
+  { id: "todo", label: "待办", icon: <ListTodo size={18} /> },
+];
+
+function normalizeCalloutTone(v: unknown): CalloutTone {
+  return v === "warning" || v === "success" || v === "todo" ? v : "info";
+}
+
+function calloutToneMeta(tone: CalloutTone) {
+  return CALLOUT_TONES.find((t) => t.id === tone) || CALLOUT_TONES[0];
+}
+
+function CalloutView({ block, editor, contentRef }: { block: any; editor: any; contentRef: (el: HTMLElement | null) => void }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const tone = normalizeCalloutTone(block.props.tone);
+  const meta = calloutToneMeta(tone);
+  const title: string = typeof block.props.title === "string" ? block.props.title : "";
+  const syncedCollapsed = Boolean(block.props.collapsed);
+  // Collapse state is stored on the block so every collaborator sees the same layout.
+  // Read-only members and share visitors cannot write block props, so they get a local override.
+  const [localCollapsed, setLocalCollapsed] = React.useState<boolean | null>(null);
+  const [titleDraft, setTitleDraft] = React.useState(title);
+  const titleFocused = React.useRef(false);
+
+  React.useEffect(() => {
+    setLocalCollapsed(null);
+  }, [syncedCollapsed]);
+
+  React.useEffect(() => {
+    if (!titleFocused.current) setTitleDraft(title);
+  }, [title]);
+
+  const collapsed = localCollapsed ?? syncedCollapsed;
+
+  function toggleCollapsed() {
+    if (canEdit) editor.updateBlock(block.id, { props: { collapsed: !syncedCollapsed } });
+    else setLocalCollapsed(!collapsed);
+  }
+
+  function commitTitle() {
+    const clean = titleDraft.trim().slice(0, 60);
+    if (clean !== title) editor.updateBlock(block.id, { props: { title: clean } });
+    setTitleDraft(clean);
+  }
+
+  return (
+    <div className={`sd-block callout-block tone-${tone} ${collapsed ? "is-collapsed" : ""}`} data-tone={tone}>
+      <div className="callout-main">
+        <span className="callout-icon" aria-hidden="true">
+          {meta.icon}
+        </span>
+        <div className="callout-body">
+          <div className="callout-head" contentEditable={false}>
+            {canEdit ? (
+              <input
+                className="callout-title-input"
+                value={titleDraft}
+                placeholder={meta.label}
+                maxLength={60}
+                aria-label="提示框标题"
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTitleDraft(next);
+                  // Commit as you type so a collaborator sees the title live and closing the tab
+                  // while the input still has focus never loses the last characters.
+                  if (next !== title) editor.updateBlock(block.id, { props: { title: next } });
+                }}
+                onFocus={() => {
+                  titleFocused.current = true;
+                }}
+                onBlur={() => {
+                  titleFocused.current = false;
+                  commitTitle();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+              />
+            ) : (
+              <span className="callout-title">{title || meta.label}</span>
+            )}
+            {canEdit && (
+              <span className="callout-tones" contentEditable={false} role="group" aria-label="提示框类型">
+                {CALLOUT_TONES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`callout-tone-btn tone-${t.id} ${t.id === tone ? "active" : ""}`}
+                    onClick={() => editor.updateBlock(block.id, { props: { tone: t.id } })}
+                    title={`切换为${t.label}`}
+                    aria-label={`切换为${t.label}`}
+                    aria-pressed={t.id === tone}
+                  >
+                    {t.icon}
+                  </button>
+                ))}
+              </span>
+            )}
+            <button
+              type="button"
+              className="callout-toggle"
+              onClick={toggleCollapsed}
+              aria-expanded={!collapsed}
+              title={collapsed ? "展开提示框" : "折叠提示框"}
+              aria-label={collapsed ? "展开提示框" : "折叠提示框"}
+            >
+              <ChevronDown size={15} />
+            </button>
+          </div>
+          <div
+            ref={contentRef}
+            className={`callout-content ${collapsed ? "is-collapsed" : ""}`}
+            data-placeholder={canEdit ? "输入提示内容…" : undefined}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const CalloutBlock = createReactBlockSpec(
+  {
+    type: "callout",
+    propSchema: {
+      tone: { default: "info" },
+      title: { default: "提示" },
+      collapsed: { default: false },
+    },
+    content: "inline",
+  },
+  {
+    render: ({ block, editor, contentRef }) => <CalloutView block={block} editor={editor} contentRef={contentRef as any} />,
+    toExternalHTML: ({ block, contentRef }) => {
+      const tone = normalizeCalloutTone(block.props.tone);
+      const meta = calloutToneMeta(tone);
+      const title: string = typeof block.props.title === "string" ? block.props.title : "";
+      return (
+        <div className={`callout-export tone-${tone}`}>
+          <p className="callout-export-title">
+            <strong>
+              {meta.label}
+              {title ? ` · ${title}` : ""}
+            </strong>
+          </p>
+          <div className="callout-export-body" ref={contentRef as any} />
+        </div>
+      );
+    },
+  },
+);
+
+// ───────────────────────────── Status badge block ─────────────────────────────
+
+type StatusTone = "gray" | "blue" | "green" | "amber" | "red";
+
+const STATUS_TONES: { id: StatusTone; label: string }[] = [
+  { id: "gray", label: "灰色" },
+  { id: "blue", label: "蓝色" },
+  { id: "green", label: "绿色" },
+  { id: "amber", label: "琥珀色" },
+  { id: "red", label: "红色" },
+];
+
+function normalizeStatusTone(v: unknown): StatusTone {
+  return v === "gray" || v === "green" || v === "amber" || v === "red" ? v : "blue";
+}
+
+function StatusView({ block, editor, contentRef }: { block: any; editor: any; contentRef: (el: HTMLElement | null) => void }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const tone = normalizeStatusTone(block.props.tone);
+  return (
+    <div className={`sd-block status-block tone-${tone}`}>
+      <span className="status-pill" data-tone={tone}>
+        <span className="status-dot" aria-hidden="true" contentEditable={false} />
+        <span ref={contentRef as any} className="status-text" data-placeholder={canEdit ? "状态" : undefined} />
+      </span>
+      {canEdit && (
+        <span className="status-tones" contentEditable={false} role="group" aria-label="徽章颜色">
+          {STATUS_TONES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`status-tone-btn tone-${t.id} ${t.id === tone ? "active" : ""}`}
+              onClick={() => editor.updateBlock(block.id, { props: { tone: t.id } })}
+              title={t.label}
+              aria-label={t.label}
+              aria-pressed={t.id === tone}
+            >
+              <i />
+            </button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export const StatusBlock = createReactBlockSpec(
+  {
+    type: "status",
+    propSchema: {
+      tone: { default: "blue" },
+    },
+    content: "inline",
+  },
+  {
+    render: ({ block, editor, contentRef }) => <StatusView block={block} editor={editor} contentRef={contentRef as any} />,
+    toExternalHTML: ({ block, contentRef }) => {
+      const tone = normalizeStatusTone(block.props.tone);
+      return (
+        <div className="status-export">
+          <span className="status-pill" data-tone={tone}>
+            <span className="status-dot" />
+            <span ref={contentRef as any} />
+          </span>
+        </div>
+      );
+    },
+  },
+);
+
+// ───────────────────────────── Progress bar block ─────────────────────────────
+
+function clampProgress(v: unknown): number {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function progressStatusLabel(value: number): string {
+  if (value >= 100) return "已完成";
+  if (value <= 0) return "未开始";
+  return "进行中";
+}
+
+function ProgressView({ block, editor }: { block: any; editor: any }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const [editing, setEditing] = React.useState(false);
+  const [labelDraft, setLabelDraft] = React.useState("");
+  const [valueDraft, setValueDraft] = React.useState(0);
+
+  const label: string = typeof block.props.label === "string" && block.props.label.trim() ? block.props.label : "项目进度";
+  const value = clampProgress(block.props.value);
+  const stateLabel = progressStatusLabel(value);
+
+  function beginEdit() {
+    if (!canEdit) return;
+    setLabelDraft(label);
+    setValueDraft(value);
+    setEditing(true);
+  }
+
+  function saveEdit() {
+    if (!canEdit) {
+      setEditing(false);
+      return;
+    }
+    editor.updateBlock(block.id, {
+      props: {
+        label: labelDraft.trim().slice(0, 60) || "项目进度",
+        value: clampProgress(valueDraft),
+      },
+    });
+    setEditing(false);
+  }
+
+  return (
+    <div className={`sd-block chart-block progress-block ${editing ? "is-editing" : ""}`} contentEditable={false}>
+      <div className="block-topline">
+        <div className="block-type">
+          <span className="block-type-icon progress">
+            <Gauge size={14} />
+          </span>
+          <span>进度条</span>
+          <span className="block-dot">·</span>
+          <span>{progressStatusLabel(value)}</span>
+        </div>
+        {canEdit && !editing && (
+          <button type="button" className="block-edit-btn" onClick={beginEdit}>
+            <Pencil size={13} /> 编辑
+          </button>
+        )}
+      </div>
+
+      {editing ? (
+        <div className="block-form">
+          <label className="block-field">
+            <span>进度名称</span>
+            <input
+              className="text-input text-input-sm"
+              value={labelDraft}
+              maxLength={60}
+              autoFocus
+              placeholder="例如：项目进度"
+              onChange={(e) => setLabelDraft(e.target.value)}
+            />
+          </label>
+          <label className="block-field">
+            <span>完成度：{clampProgress(valueDraft)}%</span>
+            <div className="progress-edit-row">
+              <input
+                className="progress-range"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={clampProgress(valueDraft)}
+                onChange={(e) => setValueDraft(Number(e.target.value))}
+                aria-label="完成百分比"
+              />
+              <div className="progress-number">
+                <input
+                  className="text-input text-input-sm"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Number.isFinite(valueDraft) ? String(clampProgress(valueDraft)) : "0"}
+                  onChange={(e) => setValueDraft(e.target.value === "" ? 0 : Number(e.target.value))}
+                  aria-label="完成百分比数值"
+                />
+                <span>%</span>
+              </div>
+            </div>
+          </label>
+          <div className="progress-preview" aria-hidden="true">
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${clampProgress(valueDraft)}%` }} />
+            </div>
+          </div>
+          <div className="block-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={saveEdit}>
+              <Check size={15} /> 保存进度
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="progress-view">
+          <div className="progress-head">
+            <span className="progress-label">{label}</span>
+            <span className="progress-value">
+              {value}
+              <small>%</small>
+            </span>
+          </div>
+          <div
+            className={`progress-track ${value >= 100 ? "is-complete" : ""}`}
+            role="progressbar"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={value}
+            aria-valuetext={`${value}%（${stateLabel}）`}
+          >
+            <div className="progress-fill" style={{ width: `${value}%` }} />
+          </div>
+          <div className="progress-foot">
+            <span>{stateLabel}</span>
+            <span>{value >= 100 ? "已全部完成" : `还剩 ${100 - value}%`}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const ProgressBlock = createReactBlockSpec(
+  {
+    type: "progress",
+    propSchema: {
+      label: { default: "项目进度" },
+      value: { default: 35 },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => <ProgressView block={block} editor={editor} />,
+    toExternalHTML: ({ block }) => {
+      const label: string = typeof block.props.label === "string" && block.props.label.trim() ? block.props.label : "项目进度";
+      const value = clampProgress(block.props.value);
+      return (
+        <div className="progress-export">
+          <p>
+            <strong>{label}</strong>：{value}%（{progressStatusLabel(value)}）
+          </p>
+          <div className="progress-export-track">
+            <div className={`progress-export-fill ${value >= 100 ? "is-complete" : ""}`} style={{ width: `${value}%` }} />
+          </div>
+        </div>
+      );
+    },
+  },
+);
+
 // ───────────────────────────── Schema & slash menu ─────────────────────────────
 
 export const docSchema = BlockNoteSchema.create({
@@ -772,6 +1188,9 @@ export const docSchema = BlockNoteSchema.create({
     ...defaultBlockSpecs,
     poll: PollBlock(),
     chart: ChartBlock(),
+    callout: CalloutBlock(),
+    status: StatusBlock(),
+    progress: ProgressBlock(),
   },
 });
 
@@ -788,6 +1207,69 @@ function appendParagraph(editor: any, insertedId: string) {
 export function getSlashItems(editor: any): DefaultReactSuggestionItem[] {
   const defaults: DefaultReactSuggestionItem[] = getDefaultReactSlashMenuItems(editor);
   const custom: DefaultReactSuggestionItem[] = [
+    {
+      title: "提示框",
+      subtext: "信息、注意、成功或待办提示，可折叠",
+      aliases: [
+        "callout",
+        "notice",
+        "tips",
+        "提示框",
+        "提示",
+        "标注",
+        "注意",
+        "警告",
+        "强调",
+        "tis",
+        "tishikuang",
+      ],
+      group: "提示与状态",
+      icon: <Info size={18} />,
+      onItemClick: () => {
+        const inserted = insertOrUpdateBlockForSlashMenu(editor, {
+          type: "callout",
+          props: { tone: "info", title: "提示", collapsed: false },
+          content: [],
+        } as any);
+        appendParagraph(editor, inserted.id);
+        try {
+          editor.setTextCursorPosition(inserted.id, "end");
+        } catch {
+          /* cursor placement is best-effort */
+        }
+      },
+    },
+    {
+      title: "状态徽章",
+      subtext: "彩色小标签：进行中、已完成、阻塞…",
+      aliases: ["status", "badge", "tag", "label", "状态", "状态徽章", "徽章", "标签", "进度", "zt", "zhuangtai"],
+      group: "提示与状态",
+      icon: <CircleCheck size={18} />,
+      onItemClick: () => {
+        const inserted = insertOrUpdateBlockForSlashMenu(editor, {
+          type: "status",
+          props: { tone: "blue" },
+          content: [{ type: "text", text: "进行中", styles: {} }],
+        } as any);
+        appendParagraph(editor, inserted.id);
+        try {
+          editor.setTextCursorPosition(inserted.id, "end");
+        } catch {
+          /* cursor placement is best-effort */
+        }
+      },
+    },
+    {
+      title: "进度条",
+      subtext: "展示任务或项目的完成百分比",
+      aliases: ["progress", "progressbar", "percent", "进度", "进度条", "完成度", "百分比", "jindu", "jindutiao"],
+      group: "提示与状态",
+      icon: <Gauge size={18} />,
+      onItemClick: () => {
+        const inserted = insertOrUpdateBlockForSlashMenu(editor, { type: "progress", props: { label: "项目进度", value: 35 } } as any);
+        appendParagraph(editor, inserted.id);
+      },
+    },
     {
       title: "投票",
       subtext: "发起单选或多选投票",
@@ -886,6 +1368,39 @@ export function blocksForMarkdownExport(blocks: any[]): any[] {
       out.push({ type: "heading", props: { level: 3 }, content: exportText(title), children: [] });
       out.push({ type: "paragraph", content: exportText(`图表类型：${kindLabel}`), children: [] });
       for (const d of data) out.push({ type: "bulletListItem", content: exportText(`${d.label}：${d.value}`), children: [] });
+      continue;
+    }
+    if (block.type === "callout") {
+      const props = block.props || {};
+      const meta = calloutToneMeta(normalizeCalloutTone(props.tone));
+      const title: string = typeof props.title === "string" ? props.title.trim() : "";
+      const prefix = `【${meta.label}】${title ? `${title}：` : ""}`;
+      const original = Array.isArray(block.content) ? block.content : [];
+      out.push({
+        type: "quote",
+        content: [{ type: "text", text: prefix, styles: { bold: true } }, ...original],
+        children: blocksForMarkdownExport(block.children || []),
+      });
+      continue;
+    }
+    if (block.type === "status") {
+      const original = Array.isArray(block.content) ? block.content : [];
+      out.push({
+        type: "paragraph",
+        content: [{ type: "text", text: "● ", styles: {} }, ...original],
+        children: blocksForMarkdownExport(block.children || []),
+      });
+      continue;
+    }
+    if (block.type === "progress") {
+      const props = block.props || {};
+      const label: string = typeof props.label === "string" && props.label.trim() ? props.label : "项目进度";
+      const value = clampProgress(props.value);
+      out.push({
+        type: "bulletListItem",
+        content: exportText(`${label}：${value}%（${progressStatusLabel(value)}）`),
+        children: blocksForMarkdownExport(block.children || []),
+      });
       continue;
     }
     out.push({ ...block, children: blocksForMarkdownExport(block.children || []) });

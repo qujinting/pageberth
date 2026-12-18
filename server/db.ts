@@ -109,6 +109,16 @@ CREATE TABLE IF NOT EXISTS page_versions (
   size_bytes INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_versions_page ON page_versions(page_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS page_templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '未命名',
+  blocks_json TEXT NOT NULL,
+  created_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `);
 
 export type Role = "owner" | "editor" | "viewer";
@@ -160,6 +170,17 @@ export interface AssetRow {
   created_by: string | null;
   origin_share_id: string | null;
   created_at: number;
+}
+
+export interface TemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  title: string;
+  blocks_json: string;
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
 }
 
 export const now = () => Date.now();

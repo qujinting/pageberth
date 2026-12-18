@@ -13,7 +13,7 @@ function walk(node: any, out: string[]): void {
   }
   if (node instanceof Y.XmlElement) {
     const attrs = (node.getAttributes?.() || {}) as Record<string, unknown>;
-    for (const key of ["question", "title"]) {
+    for (const key of ["question", "title", "label"]) {
       const v = attrs[key];
       if (typeof v === "string" && v.trim()) out.push(v);
     }

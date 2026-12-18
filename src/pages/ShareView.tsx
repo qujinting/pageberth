@@ -18,6 +18,7 @@ import { DocEditor, type CollabStatus } from "../editor/DocEditor";
 import { createGuestIdentity, type GuestIdentity } from "../fingerprint";
 import { useToast } from "../toast";
 import type { PresenceUser, ShareRole } from "../types";
+import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { useDarkTheme } from "../utils";
 
 interface SharePageInfo {
@@ -29,6 +30,11 @@ interface SharePageInfo {
 }
 
 type Phase = "resolving" | "ready" | "invalid" | "error";
+
+// Matches the server's idle persistence debounce: after a store receipt arrives, a fresh local
+// edit can still be in flight, so only treat the body as saved once typing has been quiet for
+// this long with no newer local change.
+const SHARE_BODY_SAVE_QUIET_MS = 1000;
 
 export default function ShareView() {
   const { token = "" } = useParams();
@@ -42,6 +48,63 @@ export default function ShareView() {
   const [status, setStatus] = React.useState<CollabStatus>("connecting");
   const [reloadKey, setReloadKey] = React.useState(0);
   const [guest, setGuest] = React.useState<GuestIdentity | null>(null);
+  const [localPendingSave, setLocalPendingSave] = React.useState(false);
+  const localDirtyRef = React.useRef(false);
+  const lastLocalEditPerfRef = React.useRef(-Infinity);
+  const localSettleTimerRef = React.useRef<number | null>(null);
+
+  // 可编辑访客的正文同样只在浏览器内存里等待同步/落库；未确认保存前提醒不要直接离开。
+  useUnsavedChangesWarning(localPendingSave);
+
+  const handleLocalChange = React.useCallback(() => {
+    localDirtyRef.current = true;
+    lastLocalEditPerfRef.current = performance.now();
+    setLocalPendingSave(true);
+    if (localSettleTimerRef.current !== null) {
+      window.clearTimeout(localSettleTimerRef.current);
+      localSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStored = React.useCallback(() => {
+    if (!localDirtyRef.current) return;
+    const quietFor = performance.now() - lastLocalEditPerfRef.current;
+    if (quietFor >= SHARE_BODY_SAVE_QUIET_MS) {
+      if (localSettleTimerRef.current !== null) {
+        window.clearTimeout(localSettleTimerRef.current);
+        localSettleTimerRef.current = null;
+      }
+      localDirtyRef.current = false;
+      setLocalPendingSave(false);
+    } else if (localSettleTimerRef.current === null) {
+      const remaining = Math.max(40, SHARE_BODY_SAVE_QUIET_MS - quietFor);
+      localSettleTimerRef.current = window.setTimeout(() => {
+        localSettleTimerRef.current = null;
+        if (!localDirtyRef.current) return;
+        // The receipt arrived after the last local edit and no newer edit followed it.
+        localDirtyRef.current = false;
+        setLocalPendingSave(false);
+      }, remaining);
+    }
+  }, []);
+
+  // 切换到另一条分享链接时，前一条链接的未保存状态不能延续到新文档。
+  React.useEffect(() => {
+    localDirtyRef.current = false;
+    lastLocalEditPerfRef.current = -Infinity;
+    setLocalPendingSave(false);
+    if (localSettleTimerRef.current !== null) {
+      window.clearTimeout(localSettleTimerRef.current);
+      localSettleTimerRef.current = null;
+    }
+    return () => {
+      localDirtyRef.current = false;
+      if (localSettleTimerRef.current !== null) {
+        window.clearTimeout(localSettleTimerRef.current);
+        localSettleTimerRef.current = null;
+      }
+    };
+  }, [token]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -254,6 +317,8 @@ export default function ShareView() {
               theme={dark ? "dark" : "light"}
               onPresence={setPresence}
               onStatus={setStatus}
+              onLocalChange={handleLocalChange}
+              onStored={handleStored}
               onAuthError={() => setRevoked(true)}
               onError={(message) => toast.error(message)}
             />

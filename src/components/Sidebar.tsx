@@ -26,6 +26,7 @@ import { useAuth } from "../auth";
 import { downloadSiteBackup } from "../exporters";
 import { useToast } from "../toast";
 import type { PageMeta } from "../types";
+import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { useWorkspace } from "../workspace-context";
 import { Avatar, Logo, Modal, RoleBadge } from "./ui";
 import { colorFor } from "../utils";
@@ -200,8 +201,17 @@ export function Sidebar({
   const [dropTarget, setDropTarget] = React.useState<DropTarget | null>(null);
   const [moveTarget, setMoveTarget] = React.useState<PageMeta | null>(null);
   const [backupBusy, setBackupBusy] = React.useState(false);
+  const [renamesInFlight, setRenamesInFlight] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const skipBlurRef = React.useRef(false);
+
+  const editingPageTitle = editingId ? ws.pages.find((p) => p.id === editingId)?.title : undefined;
+  const renameDraftDirty =
+    editingId !== null &&
+    editingPageTitle !== undefined &&
+    (draft.trim() || "未命名") !== (editingPageTitle || "未命名");
+  // 侧边栏就地重命名在失焦/回车前只是本地草稿，重命名请求在途时同样尚未确认保存。
+  useUnsavedChangesWarning(renameDraftDirty || renamesInFlight > 0);
 
   const tree = React.useMemo(() => buildTree(ws.pages), [ws.pages]);
   const modKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
@@ -273,7 +283,12 @@ export function Sidebar({
     }
     const next = draft.trim() || "未命名";
     setEditingId(null);
-    await ws.renamePage(id, next);
+    setRenamesInFlight((count) => count + 1);
+    try {
+      await ws.renamePage(id, next);
+    } finally {
+      setRenamesInFlight((count) => Math.max(0, count - 1));
+    }
   };
 
   const handleLogout = async () => {

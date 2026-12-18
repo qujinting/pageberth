@@ -32,6 +32,7 @@ import { buildHtmlExport, buildJsonExport, buildMarkdownExport, downloadText, sa
 import { manualSaveCooldownRemaining, noteManualSaveAttempt } from "../manualSave";
 import { useToast } from "../toast";
 import type { PageMeta, PresenceUser } from "../types";
+import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { colorFor, formatRelative, useNow } from "../utils";
 import { useWorkspace } from "../workspace-context";
 
@@ -92,6 +93,9 @@ export default function PageView() {
   const bodyQuietTimerRef = React.useRef<number | null>(null);
   const bodySettleTimerRef = React.useRef<number | null>(null);
   const bodyDirtyRef = React.useRef(false);
+  // Mirror of bodyDirtyRef for the leave-page guard. bodyDirtyRef tracks whether *local* edits
+  // are still awaiting a persistence receipt; remote-only changes must not trigger this warning.
+  const [bodyPendingSave, setBodyPendingSave] = React.useState(false);
   const lastLocalEditPerfRef = React.useRef(-Infinity);
   const savedRef = React.useRef("");
   const pendingRef = React.useRef<string | null>(null);
@@ -117,6 +121,9 @@ export default function PageView() {
           : titleSaveState === "editing" || bodySaveState === "editing"
             ? "editing"
             : "saved";
+
+  // 标题走独立的 HTTP PATCH，正文走 Yjs/SQLite 回执；任一本地修改尚未确认保存就拦截浏览器离开。
+  useUnsavedChangesWarning(titleSaveState !== "saved" || bodyPendingSave);
 
   const patchPage = ws.patchPage;
 
@@ -145,6 +152,7 @@ export default function PageView() {
     setBodySaveState("saved");
     updatedAtRef.current = 0;
     bodyDirtyRef.current = false;
+    setBodyPendingSave(false);
     lastLocalEditPerfRef.current = -Infinity;
     titleSeqRef.current += 1;
     setPresence([]);
@@ -326,6 +334,7 @@ export default function PageView() {
       bodySettleTimerRef.current = null;
     }
     bodyDirtyRef.current = false;
+    setBodyPendingSave(false);
     lastLocalEditPerfRef.current = -Infinity;
     pendingRef.current = null;
     savedRef.current = updated.title;
@@ -345,6 +354,7 @@ export default function PageView() {
     // elapses do we show "正在保存…" awaiting the server's SQLite receipt.
     lastLocalEditPerfRef.current = performance.now();
     bodyDirtyRef.current = true;
+    setBodyPendingSave(true);
     if (bodySettleTimerRef.current) {
       window.clearTimeout(bodySettleTimerRef.current);
       bodySettleTimerRef.current = null;
@@ -393,6 +403,7 @@ export default function PageView() {
           bodySettleTimerRef.current = null;
         }
         bodyDirtyRef.current = false;
+        setBodyPendingSave(false);
         setBodySaveState("saved");
       } else if (bodySettleTimerRef.current === null) {
         // A periodic maxDebounce checkpoint can land while the user is still typing. Record its
@@ -407,6 +418,7 @@ export default function PageView() {
             bodyQuietTimerRef.current = null;
           }
           bodyDirtyRef.current = false;
+          setBodyPendingSave(false);
           setBodySaveState("saved");
         }, remaining);
       }

@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=2000" />
+<title>断网本地暂存（IndexedDB）要不要做？— 思维导图</title>
+<style>
+  :root {
+    --ink: #0f172a;
+    --muted: #475569;
+    --faint: #64748b;
+    --paper: #f3f6fb;
+    --card-border: rgba(15, 23, 42, 0.08);
+    --shadow: 0 16px 38px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: var(--paper); }
+  body {
+    width: 2000px;
+    color: var(--ink);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .canvas {
+    position: relative;
+    width: 2000px;
+    padding: 42px 54px 30px;
+    background:
+      radial-gradient(circle at 12% 6%, rgba(37, 99, 235, 0.08), transparent 26%),
+      radial-gradient(circle at 88% 3%, rgba(124, 58, 237, 0.08), transparent 26%),
+      radial-gradient(circle at 50% 100%, rgba(8, 145, 178, 0.06), transparent 32%),
+      radial-gradient(circle, rgba(15, 23, 42, 0.075) 1.15px, transparent 1.3px) 0 0 / 24px 24px,
+      var(--paper);
+    overflow: hidden;
+  }
+
+  /* ── central node ── */
+  .hero {
+    position: relative;
+    z-index: 3;
+    width: 1020px;
+    margin: 8px auto 0;
+    padding: 28px 54px 31px;
+    text-align: center;
+    color: #fff;
+    border-radius: 36px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background:
+      radial-gradient(circle at 8% 0%, rgba(96, 165, 250, 0.42), transparent 34%),
+      radial-gradient(circle at 96% 100%, rgba(167, 139, 250, 0.34), transparent 38%),
+      linear-gradient(135deg, #0b1220 0%, #152357 52%, #2b1d70 100%);
+    box-shadow: 0 26px 60px rgba(30, 41, 99, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 17px 7px;
+    border-radius: 999px;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 1.4px;
+    color: #dbeafe;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+  .eyebrow i {
+    display: block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #5eead4;
+    box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.16);
+  }
+  .hero h1 {
+    margin: 13px 0 9px;
+    font-size: 47px;
+    line-height: 1.24;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.2);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 23px;
+    line-height: 1.55;
+    color: #dbe4f4;
+    letter-spacing: 0.2px;
+  }
+  .hero p .hl-a { color: #7dd3fc; font-weight: 700; }
+  .hero p .hl-b { color: #c4b5fd; font-weight: 700; }
+  .hero p .sep { color: #64748b; padding: 0 7px; }
+
+  .links {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  /* ── five branches ── */
+  .board {
+    position: relative;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 24px;
+    margin-top: 118px;
+    align-items: start;
+  }
+  .col {
+    --accent: #2563eb;
+    --accent-deep: #1d4ed8;
+    --soft: #eaf2ff;
+    --tint: #f8fbff;
+    --border: #c9dcff;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 26px;
+    border: 1.5px solid var(--border);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.88));
+    box-shadow: var(--shadow);
+  }
+  .col::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 28px;
+    right: 28px;
+    height: 4px;
+    border-radius: 0 0 8px 8px;
+    background: var(--accent);
+    opacity: 0.9;
+  }
+  .col.blue   { --accent: #2563eb; --accent-deep: #1e40af; --soft: #e8f1ff; --tint: #f4f8ff; --border: #c4d9ff; }
+  .col.green  { --accent: #0f9f74; --accent-deep: #087758; --soft: #e3f7ef; --tint: #f2fbf7; --border: #b9e8d7; }
+  .col.orange { --accent: #e85d16; --accent-deep: #b9430a; --soft: #ffefe3; --tint: #fff8f2; --border: #ffd2b5; }
+  .col.cyan   { --accent: #0891b2; --accent-deep: #0e6f8a; --soft: #e2f5fa; --tint: #f2fbfd; --border: #b4e3ee; }
+  .col.violet { --accent: #7c3aed; --accent-deep: #5b21b6; --soft: #f0e9ff; --tint: #faf8ff; --border: #d8c7ff; }
+
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 88px;
+    padding: 19px 20px 17px;
+    border-radius: 24px 24px 0 0;
+    background: linear-gradient(180deg, var(--soft), rgba(255, 255, 255, 0));
+  }
+  .col-head .no {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 15px;
+    font-size: 25px;
+    font-weight: 800;
+    color: #fff;
+    background: linear-gradient(145deg, var(--accent), var(--accent-deep));
+    box-shadow: 0 7px 15px color-mix(in srgb, var(--accent) 32%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .col-head h2 {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.25;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+    color: var(--accent-deep);
+  }
+  .col-head .sub {
+    margin-top: 4px;
+    font-size: 16px;
+    line-height: 1.35;
+    font-weight: 500;
+    color: var(--faint);
+    letter-spacing: 0.1px;
+  }
+
+  .leaves {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 5px 18px 21px;
+  }
+  .leaf {
+    position: relative;
+    padding: 15px 16px 16px 18px;
+    border-radius: 17px;
+    background: #fff;
+    border: 1px solid rgba(15, 23, 42, 0.075);
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.035);
+  }
+  .leaf::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 16px;
+    bottom: 16px;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: var(--accent);
+    opacity: 0.8;
+  }
+  .lead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 22px;
+    line-height: 1.35;
+    font-weight: 760;
+    color: #111c33;
+    letter-spacing: 0.1px;
+  }
+  .detail {
+    margin-top: 6px;
+    font-size: 19px;
+    line-height: 1.56;
+    color: var(--muted);
+    letter-spacing: 0.05px;
+  }
+  .detail b { color: #1e293b; font-weight: 700; }
+  code {
+    display: inline-block;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-size: 0.91em;
+    font-weight: 600;
+    color: var(--accent-deep);
+    background: var(--soft);
+  }
+
+  /* ── callouts & special cards ── */
+  .callout {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 16px 17px;
+    border-radius: 17px;
+    color: #fff;
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.12);
+  }
+  .callout .mark {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.2);
+    font-size: 21px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .callout strong { display: block; font-size: 21px; line-height: 1.4; font-weight: 780; letter-spacing: 0.15px; }
+  .callout span { display: block; margin-top: 4px; font-size: 18px; line-height: 1.52; opacity: 0.94; }
+  .callout.ok { background: linear-gradient(135deg, #0b8f6a, #0b735a); box-shadow: 0 10px 22px rgba(11, 143, 106, 0.24); }
+  .callout.analogy { background: linear-gradient(135deg, #0a86a8, #0c6e8c); box-shadow: 0 10px 22px rgba(8, 145, 178, 0.24); }
+
+  .fact.yes { background: #f5fcf9; border-color: #c6eadc; }
+  .fact.yes::before { background: #0f9f74; }
+  .fact.yes .lead { color: #087758; }
+  .fact.no { background: #fff9f7; border-color: #ffd8ce; }
+  .fact.no::before { background: #e85d16; }
+  .fact.no .lead { color: #b9430a; }
+  .lead .mark {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 27px;
+    height: 27px;
+    border-radius: 8px;
+    font-size: 19px;
+    font-weight: 800;
+    color: #fff;
+  }
+  .fact.yes .mark { background: #0f9f74; }
+  .fact.no .mark { background: #e85d16; }
+
+  /* column 2 highlight */
+  .memo {
+    margin-top: 3px;
+    padding: 16px 17px 17px;
+    border-radius: 17px;
+    color: #fff;
+    background: linear-gradient(135deg, #0c8c6b, #0a6d59);
+    box-shadow: 0 10px 22px rgba(11, 143, 106, 0.23);
+  }
+  .memo .tag {
+    display: inline-block;
+    margin-bottom: 6px;
+    padding: 3px 10px 4px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .memo strong { display: block; font-size: 22px; line-height: 1.42; font-weight: 800; }
+  .memo span { display: block; margin-top: 4px; font-size: 18px; line-height: 1.5; opacity: 0.94; }
+
+  /* column 5 decision */
+  .decision {
+    position: relative;
+    padding: 18px 19px 19px;
+    border-radius: 19px;
+    color: #fff;
+    background:
+      radial-gradient(circle at 96% 0%, rgba(196, 181, 253, 0.38), transparent 42%),
+      linear-gradient(135deg, #5b21b6, #6d28d9 55%, #4c1d95);
+    box-shadow: 0 14px 28px rgba(91, 33, 182, 0.26);
+  }
+  .decision .tag {
+    display: inline-block;
+    padding: 3px 11px 4px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    background: rgba(255, 255, 255, 0.17);
+  }
+  .decision .big {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 6px;
+    font-size: 38px;
+    line-height: 1.25;
+    font-weight: 850;
+    letter-spacing: 0.6px;
+  }
+  .decision .big small { font-size: 19px; font-weight: 600; opacity: 0.86; letter-spacing: 0.2px; }
+  .decision p { margin: 7px 0 0; font-size: 18px; line-height: 1.55; color: #ede9fe; }
+
+  .narrow {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+  .narrow li {
+    position: relative;
+    counter-increment: step;
+    padding: 7px 0 7px 33px;
+    font-size: 18px;
+    line-height: 1.5;
+    color: #475569;
+    border-top: 1px dashed rgba(124, 58, 237, 0.18);
+  }
+  .narrow li:first-child { border-top: 0; padding-top: 4px; }
+  .narrow li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #6d28d9;
+    background: #ede9fe;
+  }
+  .narrow li:first-child::before { top: 6px; }
+  .narrow li b { color: #1e1b4b; font-weight: 760; }
+
+  /* ── takeaway ── */
+  .takeaway {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    margin-top: 33px;
+    padding: 23px 34px 24px 28px;
+    border-radius: 28px;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background:
+      radial-gradient(circle at 88% 0%, rgba(59, 130, 246, 0.26), transparent 35%),
+      radial-gradient(circle at 4% 100%, rgba(16, 185, 129, 0.16), transparent 28%),
+      linear-gradient(120deg, #0c1428 0%, #111d3d 52%, #172554 100%);
+    box-shadow: 0 20px 46px rgba(15, 23, 42, 0.22);
+  }
+  .takeaway .badge {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 112px;
+    height: 92px;
+    border-radius: 20px;
+    background: linear-gradient(145deg, #fbbf24, #f59e0b);
+    color: #422006;
+    box-shadow: 0 10px 24px rgba(245, 158, 11, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.44);
+  }
+  .takeaway .badge span { font-size: 17px; font-weight: 700; letter-spacing: 2px; opacity: 0.8; }
+  .takeaway .badge strong { margin-top: 1px; font-size: 29px; line-height: 1.2; font-weight: 850; letter-spacing: 1px; }
+  .takeaway .text { flex: 1 1 auto; }
+  .takeaway .headline { font-size: 27px; line-height: 1.45; font-weight: 760; letter-spacing: 0.2px; color: #f8fafc; }
+  .takeaway .headline .good { color: #86efac; font-weight: 800; }
+  .takeaway .headline .warn { color: #fdba74; font-weight: 800; }
+  .takeaway .next { margin-top: 5px; font-size: 21px; line-height: 1.5; color: #cbd5e1; }
+  .takeaway .next b { color: #bfdbfe; font-weight: 700; }
+
+  .credit {
+    position: relative;
+    z-index: 3;
+    margin-top: 13px;
+    text-align: right;
+    font-size: 15px;
+    letter-spacing: 1px;
+    color: #94a3b8;
+  }
+</style>
+</head>
+<body>
+<main class="canvas" id="canvas">
+  <svg class="links" id="links" aria-hidden="true"></svg>
+
+  <header class="hero" id="hero">
+    <div class="eyebrow"><i></i> SuperDoc · 离线方案设计取舍</div>
+    <h1>断网本地暂存（IndexedDB）要不要做？</h1>
+    <p><span class="hl-a">Yjs 负责“怎么合并”</span><span class="sep">·</span><span class="hl-b">IndexedDB 只负责“本地留底”</span></p>
+  </header>
+
+  <section class="board" id="board">
+
+    <!-- ① -->
+    <article class="col blue">
+      <div class="col-head">
+        <span class="no">1</span>
+        <div>
+          <h2>正文怎么同步？</h2>
+          <div class="sub">从断网到重连的完整过程</div>
+        </div>
+      </div>
+      <div class="leaves">
+        <div class="leaf">
+          <div class="lead">本地一改，先记进内存</div>
+          <div class="detail">BlockNote 把每次修改写进内存里的 <code>Y.Doc</code>，产生一条条<b>增量 update</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">断网了，修改也不会停</div>
+          <div class="detail">这些增量继续堆在本地 <code>Y.Doc</code> 里，只是暂时发不出去。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">重连时，双方互补缺失更新</div>
+          <div class="detail">服务端把它有新修改补给你，你把离线期间的修改交给它。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">Yjs 自动拼成同一份</div>
+          <div class="detail">像两边各带一段拼图，拼起来就完整；<b>不是拿谁的整篇去盖谁的</b>。</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ② -->
+    <article class="col green">
+      <div class="col-head">
+        <span class="no">2</span>
+        <div>
+          <h2>普通正文不用怕</h2>
+          <div class="sub">Yjs 能自动处理的情况</div>
+        </div>
+      </div>
+      <div class="leaves">
+        <div class="leaf">
+          <div class="lead">别人断网时改了 10 次</div>
+          <div class="detail">重连后这些修改和你的修改一起合并，<b>不会互相抹掉</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">两人改的是不同位置</div>
+          <div class="detail">各自保留、同时存在，不需要二选一。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">标签页一直开着</div>
+          <div class="detail">内存里的 <code>Y.Doc</code> 就是“临时草稿”，<b>不装 IndexedDB 也已经保住</b>。</div>
+        </div>
+        <div class="memo">
+          <span class="tag">先记住这一条</span>
+          <strong>普通正文合并，不需要你判断“该不该覆盖”。</strong>
+          <span>担心“本地一定盖掉远端”——那说的是整篇保存，不是 Yjs。</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- ③ -->
+    <article class="col orange">
+      <div class="col-head">
+        <span class="no">3</span>
+        <div>
+          <h2>这些情况仍会出问题</h2>
+          <div class="sub">能合并 ≠ 符合人的本意</div>
+        </div>
+      </div>
+      <div class="leaves">
+        <div class="leaf">
+          <div class="lead">同一句话同时改</div>
+          <div class="detail">文字可能交错在一起。结果能收敛，<b>不代表读得通</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">投票 / 图表</div>
+          <div class="detail">数据是整个 JSON 字段一起重写；两边离线各投一票，<b>可能只留下一边</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">标题</div>
+          <div class="detail">不在 Yjs 里，是单独的 HTTP <code>PATCH</code>：<b>后写的覆盖先写的</b>；离线改的还可能没保存。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">恢复历史版本</div>
+          <div class="detail">服务端想整篇重置；离线旧分支回来后，旧修改可能又“冒出来”。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">删页 / 撤权 / 关闭分享</div>
+          <div class="detail">重连直接被服务端拒绝；已经存进浏览器的副本<b>也擦不掉</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">插入图片</div>
+          <div class="detail">必须先上传服务器；离线只能之后补传，还要替换本地引用。</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ④ -->
+    <article class="col cyan">
+      <div class="col-head">
+        <span class="no">4</span>
+        <div>
+          <h2>IndexedDB 的角色</h2>
+          <div class="sub">它只是草稿抽屉，不是裁判</div>
+        </div>
+      </div>
+      <div class="leaves">
+        <div class="callout analogy">
+          <span class="mark">＝</span>
+          <div>
+            <strong>本地留底，等联网再合并</strong>
+            <span>决定“怎么合并”的是 Yjs，IndexedDB 不参与规则判断。</span>
+          </div>
+        </div>
+        <div class="leaf fact yes">
+          <div class="lead"><span class="mark">✓</span>它能做：防丢稿</div>
+          <div class="detail">页面<b>刷新、关闭、崩溃、手机后台被杀</b>后，还没存到服务器的本地修改仍然在。</div>
+        </div>
+        <div class="leaf fact no">
+          <div class="lead"><span class="mark">✕</span>它不管：冲突规则</div>
+          <div class="detail">不判断谁对谁错、不决定覆盖、不替代服务端；<b>更不等于完整离线办公</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">为什么不能只靠它离线重开？</div>
+          <div class="detail">页面代码、标题等元数据、图片都还要另外缓存；只把正文存下来不够。</div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ⑤ -->
+    <article class="col violet">
+      <div class="col-head">
+        <span class="no">5</span>
+        <div>
+          <h2>到底要不要做？</h2>
+          <div class="sub">按代价与需求来选</div>
+        </div>
+      </div>
+      <div class="leaves">
+        <div class="decision">
+          <span class="tag">当前建议</span>
+          <div class="big">先不做 <small>· 够用</small></div>
+          <p>普通短暂断网：标签页开着，内存 <b>Y.Doc</b> 就能兜住并自动合并。保留“请勿刷新/关闭”的提醒即可。</p>
+        </div>
+        <div class="leaf">
+          <div class="lead">什么情况才值得做？</div>
+          <div class="detail">经常误刷新、误关闭、浏览器崩溃，或手机后台爱杀标签页，<b>且丢稿代价高</b>。</div>
+        </div>
+        <div class="leaf">
+          <div class="lead">真要做：只做窄版副本</div>
+          <ol class="narrow">
+            <li><b>只存还没落库的本地修改</b></li>
+            <li>重连先恢复副本，再走 <b>Yjs 正常合并</b>；绝不整篇盖回去</li>
+            <li>收到服务端 <b>“已落库”回执才删</b>；不能看到 <code>synced</code> 就删</li>
+            <li><b>按用户 + 页面隔离</b>；访客分享、只读模式不存</li>
+            <li><b>多标签页只留一个写入者</b></li>
+            <li><b>不承诺</b>离线改标题、投票、恢复历史版本</li>
+          </ol>
+        </div>
+      </div>
+    </article>
+
+  </section>
+
+  <footer class="takeaway">
+    <div class="badge"><span>一句话</span><strong>记住</strong></div>
+    <div class="text">
+      <div class="headline">IndexedDB 是防丢稿的<span class="good">“安全副本”</span>，不是防冲突的<span class="warn">“裁判”</span>。</div>
+      <div class="next">普通正文断网靠内存 <b>Y.Doc</b> 就能合并；<b>当前先不做</b>，要做也只做窄版崩溃恢复。</div>
+    </div>
+  </footer>
+
+  <div class="credit">SuperDoc · 离线本地暂存方案拆解</div>
+</main>
+
+<script>
+  (function () {
+    const canvas = document.getElementById('canvas');
+    const svg = document.getElementById('links');
+    const hero = document.getElementById('hero');
+    const palette = ['#2563eb', '#0f9f74', '#e85d16', '#0891b2', '#7c3aed'];
+
+    function draw() {
+      const box = canvas.getBoundingClientRect();
+      const w = canvas.offsetWidth;
+      const h = canvas.offsetHeight;
+      svg.setAttribute('width', w);
+      svg.setAttribute('height', h);
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.innerHTML = '';
+
+      const ns = 'http://www.w3.org/2000/svg';
+      const hb = hero.getBoundingClientRect();
+      const cols = Array.from(document.querySelectorAll('.board .col'));
+      const rootX = hb.left - box.left + hb.width / 2;
+      const rootY = hb.bottom - box.top - 3;
+      const offsets = [-154, -77, 0, 77, 154];
+
+      cols.forEach((col, i) => {
+        const head = col.querySelector('.col-head').getBoundingClientRect();
+        const x0 = rootX + offsets[i];
+        const x1 = head.left - box.left + head.width / 2;
+        const y1 = head.top - box.top + 2;
+        const y0 = rootY;
+        const midY = y0 + (y1 - y0) * 0.54;
+        const color = palette[i % palette.length];
+
+        const p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', `M ${x0} ${y0} C ${x0} ${midY}, ${x1} ${midY}, ${x1} ${y1}`);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', color);
+        p.setAttribute('stroke-width', '5');
+        p.setAttribute('stroke-linecap', 'round');
+        p.setAttribute('opacity', '0.56');
+        svg.appendChild(p);
+
+        const start = document.createElementNS(ns, 'circle');
+        start.setAttribute('cx', x0);
+        start.setAttribute('cy', y0);
+        start.setAttribute('r', '6.5');
+        start.setAttribute('fill', color);
+        start.setAttribute('stroke', '#ffffff');
+        start.setAttribute('stroke-width', '2.5');
+        svg.appendChild(start);
+
+        const end = document.createElementNS(ns, 'circle');
+        end.setAttribute('cx', x1);
+        end.setAttribute('cy', y1);
+        end.setAttribute('r', '6');
+        end.setAttribute('fill', '#ffffff');
+        end.setAttribute('stroke', color);
+        end.setAttribute('stroke-width', '4');
+        svg.appendChild(end);
+      });
+    }
+
+    draw();
+    requestAnimationFrame(draw);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+    window.addEventListener('resize', draw);
+  })();
+</script>
+</body>
+</html>

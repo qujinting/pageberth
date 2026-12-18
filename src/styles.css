@@ -4860,6 +4860,50 @@ a.home-card:hover .home-card-arrow {
   background: var(--green-soft);
   color: var(--green-text);
 }
+.checklist-access-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+.checklist-access-btn.locked {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+.checklist-access-btn.open {
+  background: var(--green-soft);
+  color: var(--green-text);
+}
+.checklist-access-btn:hover {
+  filter: brightness(0.97);
+}
+.checklist-access-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.checklist-perm-form {
+  margin: 0 0 12px;
+  padding: 12px 14px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-soft);
+  cursor: default;
+}
+.checklist-perm-form .block-form-actions {
+  margin-top: 0;
+  padding-top: 10px;
+}
 .checklist-progress {
   height: 4px;
   margin: 0 0 7px;
@@ -7279,6 +7323,12 @@ html[data-theme="dark"] .cmdk-backdrop {
     height: 22px;
     padding: 0 8px;
     font-size: 11px;
+  }
+  .checklist-access-btn {
+    height: 22px;
+    padding: 0 7px;
+    gap: 3px;
+    font-size: 10.5px;
   }
   .checklist-item-input,
   .checklist-item-text {

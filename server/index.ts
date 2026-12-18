@@ -993,6 +993,7 @@ function sanitizeTemplateBlocks(raw: unknown): any[] {
         props = {
           title: typeof rawProps.title === "string" ? rawProps.title.slice(0, 80) : "",
           items: JSON.stringify(items.length ? items : [{ id: "item-1", text: "", done: false }]),
+          publicEdit: Boolean(rawProps.publicEdit),
         };
       } else if (type === "progress") {
         const n = Number(rawProps.value);

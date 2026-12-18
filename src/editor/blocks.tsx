@@ -1059,11 +1059,19 @@ function resizeChecklistInput(el: HTMLTextAreaElement | null) {
 
 function ChecklistView({ block, editor }: { block: any; editor: any }) {
   const ui = useEditorUi();
-  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const canToggle = ui.canEdit && editor.isEditable !== false;
+  // Workspace members (owner/editor) manage the checklist and its share permission; editable-share
+  // guests may only toggle checkboxes unless the manager has switched it to「公开编辑」.
+  const isManager = ui.mode === "member" && canToggle;
+  const publicEdit = Boolean(block.props.publicEdit);
+  const canEditContent = canToggle && (isManager || publicEdit);
+  const canConfigurePublicEdit = isManager;
   const title: string = typeof block.props.title === "string" ? block.props.title : "";
   const items = React.useMemo(() => parseChecklistItems(block.props.items || "[]"), [block.props.items]);
   const stats = checklistStats(items);
   const [titleDraft, setTitleDraft] = React.useState(title);
+  const [permOpen, setPermOpen] = React.useState(false);
+  const [permDraft, setPermDraft] = React.useState(false);
   const titleFocused = React.useRef(false);
   const inputRefs = React.useRef(new Map<string, HTMLTextAreaElement>());
   const inputWidths = React.useRef(new Map<HTMLTextAreaElement, number>());
@@ -1073,15 +1081,19 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
     if (!titleFocused.current) setTitleDraft(title);
   }, [title]);
 
+  React.useEffect(() => {
+    if (!canConfigurePublicEdit) setPermOpen(false);
+  }, [canConfigurePublicEdit]);
+
   // Keep wrapped multi-line items tall enough to show all text.
   React.useLayoutEffect(() => {
     for (const el of inputRefs.current.values()) resizeChecklistInput(el);
-  }, [block.props.items, canEdit]);
+  }, [block.props.items, canEditContent]);
 
   // Re-measure wrapped item rows when their column width changes (viewport rotation/resize,
   // sidebar collapse) or when the self-hosted document font finishes loading.
   React.useEffect(() => {
-    if (!canEdit || typeof ResizeObserver === "undefined") return;
+    if (!canEditContent || typeof ResizeObserver === "undefined") return;
     const widths = inputWidths.current;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -1106,7 +1118,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
       observer.disconnect();
       fonts?.removeEventListener?.("loadingdone", refit);
     };
-  }, [block.props.items, canEdit]);
+  }, [block.props.items, canEditContent]);
 
   React.useEffect(() => {
     const id = focusNextRef.current;
@@ -1124,7 +1136,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
   }, [block.props.items]);
 
   function commitItems(next: ChecklistItem[]) {
-    if (!canEdit) return;
+    if (!canEditContent) return;
     editor.updateBlock(block.id, { props: { items: JSON.stringify(next.slice(0, MAX_CHECKLIST_ITEMS)) } });
   }
 
@@ -1133,14 +1145,15 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
   }
 
   function toggleItem(id: string) {
-    if (!canEdit) return;
+    if (!canToggle) return;
     const target = items.find((item) => item.id === id);
     if (!target || !target.text.trim()) return;
-    updateItem(id, { done: !target.done });
+    const next = items.map((item) => (item.id === id ? { ...item, done: !target.done } : item));
+    editor.updateBlock(block.id, { props: { items: JSON.stringify(next.slice(0, MAX_CHECKLIST_ITEMS)) } });
   }
 
   function addItem(afterIndex?: number) {
-    if (!canEdit || items.length >= MAX_CHECKLIST_ITEMS) return;
+    if (!canEditContent || items.length >= MAX_CHECKLIST_ITEMS) return;
     const fresh: ChecklistItem = { id: newChecklistItemId(), text: "", done: false };
     const next = [...items];
     const at = afterIndex === undefined ? next.length : Math.min(next.length, afterIndex + 1);
@@ -1150,7 +1163,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
   }
 
   function removeItem(id: string) {
-    if (!canEdit || items.length <= 1) return;
+    if (!canEditContent || items.length <= 1) return;
     const idx = items.findIndex((item) => item.id === id);
     if (idx < 0) return;
     const next = items.filter((item) => item.id !== id);
@@ -1173,9 +1186,29 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
   }
 
   function commitTitle() {
+    if (!canEditContent) return;
     const clean = titleDraft.trim().slice(0, 80);
     if (clean !== title) editor.updateBlock(block.id, { props: { title: clean } });
     setTitleDraft(clean);
+  }
+
+  function togglePermPanel() {
+    if (!canConfigurePublicEdit) return;
+    if (permOpen) {
+      setPermOpen(false);
+      return;
+    }
+    setPermDraft(publicEdit);
+    setPermOpen(true);
+  }
+
+  function savePublicEdit() {
+    if (!canConfigurePublicEdit) {
+      setPermOpen(false);
+      return;
+    }
+    editor.updateBlock(block.id, { props: { publicEdit: permDraft } });
+    setPermOpen(false);
   }
 
   const complete = stats.total > 0 && stats.done === stats.total;
@@ -1186,7 +1219,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
         <span className="checklist-badge" aria-hidden="true">
           <ListTodo size={15} />
         </span>
-        {canEdit ? (
+        {canEditContent ? (
           <input
             className="checklist-title-input"
             value={titleDraft}
@@ -1222,10 +1255,61 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
         ) : (
           <span className="checklist-title checklist-title-empty">待办清单</span>
         )}
+        {canConfigurePublicEdit && (
+          <button
+            type="button"
+            className={`checklist-access-btn ${publicEdit ? "open" : "locked"}`}
+            onClick={togglePermPanel}
+            aria-expanded={permOpen}
+            title="设置可编辑分享链接访客的清单权限"
+            aria-label="设置可编辑分享访问权限"
+          >
+            {publicEdit ? <Globe size={12} /> : <Lock size={12} />}
+            <span>{publicEdit ? "公开编辑" : "仅勾选"}</span>
+          </button>
+        )}
         <span className={`checklist-count ${complete ? "is-complete" : ""}`} aria-live="polite">
           {stats.total > 0 ? `${stats.done}/${stats.total} 已完成` : "待填写"}
         </span>
       </div>
+      {permOpen && canConfigurePublicEdit && (
+        <div className="block-form checklist-perm-form">
+          <div className="block-field poll-access-field">
+            <span>可编辑分享权限</span>
+            <div className="seg-control poll-access-seg" role="group" aria-label="可编辑分享权限">
+              <button
+                type="button"
+                className={!permDraft ? "active" : ""}
+                aria-pressed={!permDraft}
+                onClick={() => setPermDraft(false)}
+              >
+                <Lock size={12} /> 仅勾选
+              </button>
+              <button
+                type="button"
+                className={permDraft ? "active" : ""}
+                aria-pressed={permDraft}
+                onClick={() => setPermDraft(true)}
+              >
+                <Globe size={12} /> 公开编辑
+              </button>
+            </div>
+            <p className="poll-access-desc">
+              {permDraft
+                ? "可编辑分享链接的访客可以自由编辑清单：修改标题与条目内容、勾选/取消勾选、增删条目；工作区成员始终可自由编辑。"
+                : "可编辑分享链接的访客只能勾选或取消勾选清单项，不能修改标题、条目内容，也不能增删条目；工作区成员始终可自由编辑。"}
+            </p>
+          </div>
+          <div className="block-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPermOpen(false)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={savePublicEdit}>
+              <Check size={15} /> 保存权限设置
+            </button>
+          </div>
+        </div>
+      )}
       {stats.total > 0 && (
         <div className="checklist-progress" aria-hidden="true">
           <i style={{ width: `${stats.pct}%` }} />
@@ -1243,13 +1327,13 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
                 role="checkbox"
                 aria-checked={isDone}
                 aria-label={isDone ? `取消完成：${item.text || "待办事项"}` : `标记完成：${item.text || "待办事项"}`}
-                disabled={!canEdit || empty}
-                title={!canEdit ? "只读" : empty ? "先填写内容" : isDone ? "标记为未完成" : "标记为已完成"}
+                disabled={!canToggle || empty}
+                title={!canToggle ? "只读" : empty ? "先填写内容" : isDone ? "标记为未完成" : "标记为已完成"}
                 onClick={() => toggleItem(item.id)}
               >
                 <Check size={13} strokeWidth={3.2} aria-hidden="true" />
               </button>
-              {canEdit ? (
+              {canEditContent ? (
                 <textarea
                   ref={(el) => {
                     if (el) {
@@ -1290,7 +1374,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
               ) : (
                 <span className="checklist-item-text">{item.text}</span>
               )}
-              {canEdit && items.length > 1 && (
+              {canEditContent && items.length > 1 && (
                 <button
                   type="button"
                   className="checklist-item-del"
@@ -1305,7 +1389,7 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
           );
         })}
       </div>
-      {canEdit && (
+      {canEditContent && (
         <button type="button" className="checklist-add" onClick={() => addItem()} disabled={items.length >= MAX_CHECKLIST_ITEMS}>
           <Plus size={14} /> 添加待办事项
         </button>
@@ -1320,6 +1404,7 @@ export const ChecklistBlock = createReactBlockSpec(
     propSchema: {
       title: { default: "待办清单" },
       items: { default: JSON.stringify(EMPTY_CHECKLIST_ITEMS) },
+      publicEdit: { default: false },
     },
     content: "none",
   },

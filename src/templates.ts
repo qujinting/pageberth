@@ -27,6 +27,17 @@ export interface CreatePageOptions {
   blocks?: any[];
 }
 
+/** Built-in checklist block with an optional title and initial rows. */
+function checklistBlock(title: string, rows: [text: string, done: boolean][]) {
+  return {
+    type: "checklist",
+    props: {
+      title,
+      items: JSON.stringify(rows.map(([text, done], i) => ({ id: `item-${i + 1}`, text, done }))),
+    },
+  };
+}
+
 export const BUILTIN_TEMPLATES: PageTemplate[] = [
   {
     id: "builtin:meeting",
@@ -55,8 +66,10 @@ export const BUILTIN_TEMPLATES: PageTemplate[] = [
         props: { tone: "success", title: "会议结论", collapsed: false },
         content: "在这里写下最终决定。",
       },
-      { type: "checkListItem", props: { checked: false }, content: "待办事项（负责人 / 截止日期）" },
-      { type: "checkListItem", props: { checked: false }, content: "补充一条待办" },
+      checklistBlock("待办事项", [
+        ["待办事项（负责人 / 截止日期）", false],
+        ["补充一条待办", false],
+      ]),
     ],
   },
   {
@@ -70,10 +83,12 @@ export const BUILTIN_TEMPLATES: PageTemplate[] = [
       { type: "status", props: { tone: "blue" }, content: "进行中" },
       { type: "progress", props: { label: "本周重点完成度", value: 60 } },
       { type: "heading", props: { level: 2 }, content: "本周完成" },
-      { type: "checkListItem", props: { checked: true }, content: "事项一：结果或交付物" },
-      { type: "checkListItem", props: { checked: true }, content: "事项二：结果或交付物" },
+      checklistBlock("本周完成事项", [
+        ["事项一：结果或交付物", true],
+        ["事项二：结果或交付物", true],
+      ]),
       { type: "heading", props: { level: 2 }, content: "进行中" },
-      { type: "checkListItem", props: { checked: false }, content: "事项三：当前进度与预计完成时间" },
+      checklistBlock("进行中事项", [["事项三：当前进度与预计完成时间", false]]),
       { type: "heading", props: { level: 2 }, content: "风险与求助" },
       {
         type: "callout",
@@ -113,8 +128,10 @@ export const BUILTIN_TEMPLATES: PageTemplate[] = [
         content: "列出还需要拍板的问题。",
       },
       { type: "heading", props: { level: 2 }, content: "里程碑" },
-      { type: "checkListItem", props: { checked: false }, content: "阶段一：…" },
-      { type: "checkListItem", props: { checked: false }, content: "阶段二：…" },
+      checklistBlock("里程碑清单", [
+        ["阶段一：…", false],
+        ["阶段二：…", false],
+      ]),
       { type: "heading", props: { level: 2 }, content: "风险与备选" },
       { type: "paragraph", content: "列出主要风险、应对方式和备选方案。" },
     ],
@@ -139,7 +156,7 @@ export const BUILTIN_TEMPLATES: PageTemplate[] = [
       { type: "heading", props: { level: 2 }, content: "可以改进的" },
       { type: "bulletListItem", content: "…" },
       { type: "heading", props: { level: 2 }, content: "经验与行动项" },
-      { type: "checkListItem", props: { checked: false }, content: "行动项（负责人 / 截止日期）" },
+      checklistBlock("行动项", [["行动项（负责人 / 截止日期）", false]]),
       {
         type: "callout",
         props: { tone: "todo", title: "下一周期", collapsed: false },

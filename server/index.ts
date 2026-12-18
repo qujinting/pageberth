@@ -908,6 +908,7 @@ const TEMPLATE_PLAIN_TYPES = new Set([
   "toggleListItem",
   "callout",
   "status",
+  "checklist",
   "progress",
   "poll",
   "chart",
@@ -970,6 +971,28 @@ function sanitizeTemplateBlocks(raw: unknown): any[] {
       } else if (type === "status") {
         props = {
           tone: rawProps.tone === "gray" || rawProps.tone === "green" || rawProps.tone === "amber" || rawProps.tone === "red" ? rawProps.tone : "blue",
+        };
+      } else if (type === "checklist") {
+        let rawItems: any = [];
+        if (Array.isArray(rawProps.items)) rawItems = rawProps.items;
+        else if (typeof rawProps.items === "string") {
+          try {
+            rawItems = JSON.parse(rawProps.items);
+          } catch {
+            rawItems = [];
+          }
+        }
+        const items = (Array.isArray(rawItems) ? rawItems : [])
+          .filter((item: any) => item && typeof item === "object")
+          .slice(0, 50)
+          .map((item: any, i: number) => ({
+            id: typeof item.id === "string" && item.id ? item.id.slice(0, 40) : `item-${i + 1}`,
+            text: typeof item.text === "string" ? item.text.slice(0, 300) : "",
+            done: Boolean(item.done),
+          }));
+        props = {
+          title: typeof rawProps.title === "string" ? rawProps.title.slice(0, 80) : "",
+          items: JSON.stringify(items.length ? items : [{ id: "item-1", text: "", done: false }]),
         };
       } else if (type === "progress") {
         const n = Number(rawProps.value);

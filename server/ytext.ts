@@ -17,14 +17,16 @@ function walk(node: any, out: string[]): void {
       const v = attrs[key];
       if (typeof v === "string" && v.trim()) out.push(v);
     }
-    for (const key of ["options", "data"]) {
+    for (const key of ["options", "data", "items"]) {
       const raw = attrs[key];
       if (typeof raw !== "string") continue;
       try {
         const arr = JSON.parse(raw);
         if (Array.isArray(arr)) {
           for (const item of arr) {
-            if (item && typeof item.label === "string" && item.label.trim()) out.push(item.label);
+            if (!item) continue;
+            const label = typeof item.label === "string" ? item.label : typeof item.text === "string" ? item.text : "";
+            if (label.trim()) out.push(label);
           }
         }
       } catch {

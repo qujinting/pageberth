@@ -140,6 +140,9 @@ h1.doc-title { margin: 0 0 26px; font-size: 38px; font-weight: 800; line-height:
 .doc-body li > input[type="checkbox"]:checked { border-color: #d97757; background-color: #d97757; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.4 9.3l2.9 2.9 6.3-6.5' fill='none' stroke='%23fffaf6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(155deg, #e79a80 0%, #d97757 56%, #b85637 100%); background-size: 18px 18px, 100% 100%; background-position: center, center; background-repeat: no-repeat, no-repeat; box-shadow: 0 2px 6px rgba(217,119,87,.34), inset 0 1px 0 rgba(255,255,255,.38); }
 .doc-body li:has(> input[type="checkbox"]) > p { margin: 0; line-height: 1.6; }
 .doc-body li:has(> input[type="checkbox"]:checked) > p { color: #7d7770; text-decoration: line-through; text-decoration-color: rgba(155,148,137,.75); text-decoration-thickness: 1.25px; }
+.doc-body .checklist-export { margin: 16px 0; padding: 14px 19px 12px; border: 1px solid #e8e2d8; border-radius: 14px; background: #fffdfa; }
+.doc-body .checklist-export-title { margin: 0 0 8px; font-size: 16px; color: #2b2723; }
+.doc-body .checklist-export ul { margin: 6px 0 0; }
 .doc-footer { max-width: 840px; margin: 20px auto 0; text-align: center; font-size: 12px; color: #938b80; }
 @media (max-width: 680px) { body { padding: 14px 8px 30px; } article { padding: 30px 22px 36px; border-radius: 14px; } h1.doc-title { font-size: 30px; } }
 @media print { body { background: #fff; padding: 0; } article { max-width: none; border: none; box-shadow: none; padding: 0; } .doc-footer { display: none; } }

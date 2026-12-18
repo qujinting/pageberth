@@ -1004,6 +1004,353 @@ export const StatusBlock = createReactBlockSpec(
   },
 );
 
+// ───────────────────────────── Checklist block ─────────────────────────────
+
+interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+const MAX_CHECKLIST_ITEMS = 50;
+const EMPTY_CHECKLIST_ITEMS: ChecklistItem[] = [{ id: "item-1", text: "", done: false }];
+
+function newChecklistItemId(): string {
+  return "i" + Math.random().toString(36).slice(2, 9);
+}
+
+function parseChecklistItems(raw: unknown): ChecklistItem[] {
+  let arr: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      arr = JSON.parse(raw);
+    } catch {
+      arr = [];
+    }
+  }
+  if (!Array.isArray(arr)) return [{ id: "item-1", text: "", done: false }];
+  const clean = arr
+    .filter((item) => item && typeof item === "object")
+    .slice(0, MAX_CHECKLIST_ITEMS)
+    .map((item: any, i) => ({
+      id: typeof item.id === "string" && item.id ? item.id.slice(0, 40) : `item-${i + 1}`,
+      text: typeof item.text === "string" ? item.text.slice(0, 300) : "",
+      done: Boolean(item.done),
+    }));
+  return clean.length ? clean : [{ id: "item-1", text: "", done: false }];
+}
+
+function checklistStats(items: ChecklistItem[]): { total: number; done: number; pct: number } {
+  let total = 0;
+  let done = 0;
+  for (const item of items) {
+    if (!item.text.trim()) continue;
+    total += 1;
+    if (item.done) done += 1;
+  }
+  return { total, done, pct: total > 0 ? Math.round((done / total) * 100) : 0 };
+}
+
+function resizeChecklistInput(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.max(24, el.scrollHeight)}px`;
+}
+
+function ChecklistView({ block, editor }: { block: any; editor: any }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const title: string = typeof block.props.title === "string" ? block.props.title : "";
+  const items = React.useMemo(() => parseChecklistItems(block.props.items || "[]"), [block.props.items]);
+  const stats = checklistStats(items);
+  const [titleDraft, setTitleDraft] = React.useState(title);
+  const titleFocused = React.useRef(false);
+  const inputRefs = React.useRef(new Map<string, HTMLTextAreaElement>());
+  const inputWidths = React.useRef(new Map<HTMLTextAreaElement, number>());
+  const focusNextRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (!titleFocused.current) setTitleDraft(title);
+  }, [title]);
+
+  // Keep wrapped multi-line items tall enough to show all text.
+  React.useLayoutEffect(() => {
+    for (const el of inputRefs.current.values()) resizeChecklistInput(el);
+  }, [block.props.items, canEdit]);
+
+  // Re-measure wrapped item rows when their column width changes (viewport rotation/resize,
+  // sidebar collapse) or when the self-hosted document font finishes loading.
+  React.useEffect(() => {
+    if (!canEdit || typeof ResizeObserver === "undefined") return;
+    const widths = inputWidths.current;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const el = entry.target as HTMLTextAreaElement;
+        const width = el.clientWidth;
+        if (widths.get(el) === width) continue;
+        widths.set(el, width);
+        resizeChecklistInput(el);
+      }
+    });
+    for (const el of inputRefs.current.values()) {
+      widths.set(el, el.clientWidth);
+      observer.observe(el);
+    }
+    const fonts = (document as any).fonts as FontFaceSet | undefined;
+    const refit = () => {
+      for (const el of inputRefs.current.values()) resizeChecklistInput(el);
+    };
+    void fonts?.ready?.then(refit).catch(() => undefined);
+    fonts?.addEventListener?.("loadingdone", refit);
+    return () => {
+      observer.disconnect();
+      fonts?.removeEventListener?.("loadingdone", refit);
+    };
+  }, [block.props.items, canEdit]);
+
+  React.useEffect(() => {
+    const id = focusNextRef.current;
+    if (!id) return;
+    focusNextRef.current = null;
+    const el = inputRefs.current.get(id);
+    if (!el) return;
+    el.focus();
+    const len = el.value.length;
+    try {
+      el.setSelectionRange(len, len);
+    } catch {
+      /* selection is best-effort */
+    }
+  }, [block.props.items]);
+
+  function commitItems(next: ChecklistItem[]) {
+    if (!canEdit) return;
+    editor.updateBlock(block.id, { props: { items: JSON.stringify(next.slice(0, MAX_CHECKLIST_ITEMS)) } });
+  }
+
+  function updateItem(id: string, patch: Partial<ChecklistItem>) {
+    commitItems(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function toggleItem(id: string) {
+    if (!canEdit) return;
+    const target = items.find((item) => item.id === id);
+    if (!target || !target.text.trim()) return;
+    updateItem(id, { done: !target.done });
+  }
+
+  function addItem(afterIndex?: number) {
+    if (!canEdit || items.length >= MAX_CHECKLIST_ITEMS) return;
+    const fresh: ChecklistItem = { id: newChecklistItemId(), text: "", done: false };
+    const next = [...items];
+    const at = afterIndex === undefined ? next.length : Math.min(next.length, afterIndex + 1);
+    next.splice(at, 0, fresh);
+    focusNextRef.current = fresh.id;
+    commitItems(next);
+  }
+
+  function removeItem(id: string) {
+    if (!canEdit || items.length <= 1) return;
+    const idx = items.findIndex((item) => item.id === id);
+    if (idx < 0) return;
+    const next = items.filter((item) => item.id !== id);
+    focusNextRef.current = next[Math.max(0, idx - 1)]?.id ?? null;
+    commitItems(next);
+  }
+
+  function focusItemAt(index: number) {
+    const item = items[Math.max(0, Math.min(items.length - 1, index))];
+    if (!item) return;
+    const el = inputRefs.current.get(item.id);
+    if (!el) return;
+    el.focus();
+    const len = el.value.length;
+    try {
+      el.setSelectionRange(len, len);
+    } catch {
+      /* selection is best-effort */
+    }
+  }
+
+  function commitTitle() {
+    const clean = titleDraft.trim().slice(0, 80);
+    if (clean !== title) editor.updateBlock(block.id, { props: { title: clean } });
+    setTitleDraft(clean);
+  }
+
+  const complete = stats.total > 0 && stats.done === stats.total;
+
+  return (
+    <div className={`sd-block checklist-block ${complete ? "is-complete" : ""}`} contentEditable={false}>
+      <div className="checklist-head">
+        <span className="checklist-badge" aria-hidden="true">
+          <ListTodo size={15} />
+        </span>
+        {canEdit ? (
+          <input
+            className="checklist-title-input"
+            value={titleDraft}
+            maxLength={80}
+            placeholder="清单标题（可选）"
+            aria-label="清单标题"
+            onChange={(e) => {
+              const next = e.target.value;
+              setTitleDraft(next);
+              if (next !== title) editor.updateBlock(block.id, { props: { title: next } });
+            }}
+            onFocus={() => {
+              titleFocused.current = true;
+            }}
+            onBlur={() => {
+              titleFocused.current = false;
+              commitTitle();
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitTitle();
+                focusItemAt(0);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                focusItemAt(0);
+              }
+            }}
+          />
+        ) : title.trim() ? (
+          <h3 className="checklist-title">{title}</h3>
+        ) : (
+          <span className="checklist-title checklist-title-empty">待办清单</span>
+        )}
+        <span className={`checklist-count ${complete ? "is-complete" : ""}`} aria-live="polite">
+          {stats.total > 0 ? `${stats.done}/${stats.total} 已完成` : "待填写"}
+        </span>
+      </div>
+      {stats.total > 0 && (
+        <div className="checklist-progress" aria-hidden="true">
+          <i style={{ width: `${stats.pct}%` }} />
+        </div>
+      )}
+      <div className="checklist-items">
+        {items.map((item, index) => {
+          const empty = !item.text.trim();
+          const isDone = item.done && !empty;
+          return (
+            <div className={`checklist-item ${isDone ? "is-done" : ""}`} key={item.id}>
+              <button
+                type="button"
+                className="checklist-check"
+                role="checkbox"
+                aria-checked={isDone}
+                aria-label={isDone ? `取消完成：${item.text || "待办事项"}` : `标记完成：${item.text || "待办事项"}`}
+                disabled={!canEdit || empty}
+                title={!canEdit ? "只读" : empty ? "先填写内容" : isDone ? "标记为未完成" : "标记为已完成"}
+                onClick={() => toggleItem(item.id)}
+              >
+                <Check size={13} strokeWidth={3.2} aria-hidden="true" />
+              </button>
+              {canEdit ? (
+                <textarea
+                  ref={(el) => {
+                    if (el) {
+                      inputRefs.current.set(item.id, el);
+                      resizeChecklistInput(el);
+                    } else {
+                      inputRefs.current.delete(item.id);
+                    }
+                  }}
+                  className="checklist-item-input"
+                  rows={1}
+                  value={item.text}
+                  maxLength={300}
+                  placeholder="添加待办事项…"
+                  aria-label={`待办事项 ${index + 1}`}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    resizeChecklistInput(e.currentTarget);
+                    updateItem(item.id, { text: next, ...(next.trim() === "" ? { done: false } : {}) });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      addItem(index);
+                    } else if (e.key === "Backspace" && item.text === "" && items.length > 1) {
+                      e.preventDefault();
+                      removeItem(item.id);
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      focusItemAt(index - 1);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      focusItemAt(index + 1);
+                    }
+                  }}
+                />
+              ) : (
+                <span className="checklist-item-text">{item.text}</span>
+              )}
+              {canEdit && items.length > 1 && (
+                <button
+                  type="button"
+                  className="checklist-item-del"
+                  title="删除这一项"
+                  aria-label={`删除待办事项：${item.text || index + 1}`}
+                  onClick={() => removeItem(item.id)}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {canEdit && (
+        <button type="button" className="checklist-add" onClick={() => addItem()} disabled={items.length >= MAX_CHECKLIST_ITEMS}>
+          <Plus size={14} /> 添加待办事项
+        </button>
+      )}
+    </div>
+  );
+}
+
+export const ChecklistBlock = createReactBlockSpec(
+  {
+    type: "checklist",
+    propSchema: {
+      title: { default: "待办清单" },
+      items: { default: JSON.stringify(EMPTY_CHECKLIST_ITEMS) },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => <ChecklistView block={block} editor={editor} />,
+    toExternalHTML: ({ block }) => {
+      const title: string = typeof block.props.title === "string" ? block.props.title.trim() : "";
+      const items = parseChecklistItems(block.props.items || "[]").filter((item) => item.text.trim());
+      return (
+        <div className="checklist-export">
+          {title && (
+            <p className="checklist-export-title">
+              <strong>{title}</strong>
+            </p>
+          )}
+          {items.length > 0 && (
+            <ul>
+              {items.map((item) => (
+                <li key={item.id} data-checked={item.done ? "true" : undefined}>
+                  <input type="checkbox" checked={item.done} readOnly />
+                  <p>{item.text.trim()}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    },
+  },
+);
+
 // ───────────────────────────── Progress bar block ─────────────────────────────
 
 function clampProgress(v: unknown): number {
@@ -1190,6 +1537,7 @@ export const docSchema = BlockNoteSchema.create({
     chart: ChartBlock(),
     callout: CalloutBlock(),
     status: StatusBlock(),
+    checklist: ChecklistBlock(),
     progress: ProgressBlock(),
   },
 });
@@ -1205,7 +1553,42 @@ function appendParagraph(editor: any, insertedId: string) {
 }
 
 export function getSlashItems(editor: any): DefaultReactSuggestionItem[] {
-  const defaults: DefaultReactSuggestionItem[] = getDefaultReactSlashMenuItems(editor);
+  // Replace BlockNote's bare checklist rows with SuperDoc's checklist card (optional built-in
+  // title, progress count, Enter-to-add, delete and wrapping items) while keeping the native
+  // checkListItem block in the schema for existing documents.
+  const checklistItem: DefaultReactSuggestionItem = {
+    title: "检查清单",
+    subtext: "带可选标题的待办清单，自动统计完成进度",
+    aliases: ["checklist", "todo", "todolist", "tasks", "清单", "检查清单", "待办清单", "待办", "任务清单", "清单标题", "qingdan", "jianchaqingdan"],
+    group: "基础",
+    icon: <ListTodo size={18} />,
+    onItemClick: () => {
+      const inserted = insertOrUpdateBlockForSlashMenu(editor, {
+        type: "checklist",
+        props: { title: "待办清单", items: JSON.stringify(EMPTY_CHECKLIST_ITEMS) },
+      } as any);
+      appendParagraph(editor, inserted.id);
+      try {
+        window.setTimeout(() => {
+          const input = document.querySelector(`[data-id="${inserted.id}"] .checklist-item-input`) as HTMLTextAreaElement | null;
+          input?.focus();
+        }, 80);
+      } catch {
+        /* optional initial focus */
+      }
+    },
+  };
+  // Keep the replacement item in its original "基础" slot so BlockNote's group ordering and
+  // group keys stay unique.
+  let replaced = false;
+  const defaults: DefaultReactSuggestionItem[] = getDefaultReactSlashMenuItems(editor).map((item) => {
+    if (!replaced && /检查清单|checklist|check list/i.test(item.title || "")) {
+      replaced = true;
+      return checklistItem;
+    }
+    return item;
+  });
+  if (!replaced) defaults.push(checklistItem);
   const custom: DefaultReactSuggestionItem[] = [
     {
       title: "提示框",
@@ -1401,6 +1784,22 @@ export function blocksForMarkdownExport(blocks: any[]): any[] {
         content: exportText(`${label}：${value}%（${progressStatusLabel(value)}）`),
         children: blocksForMarkdownExport(block.children || []),
       });
+      continue;
+    }
+    if (block.type === "checklist") {
+      const props = block.props || {};
+      const title: string = typeof props.title === "string" ? props.title.trim() : "";
+      const items = parseChecklistItems(props.items || "[]").filter((item) => item.text.trim());
+      if (title) out.push({ type: "heading", props: { level: 3 }, content: exportText(title), children: [] });
+      for (const item of items) {
+        out.push({
+          type: "checkListItem",
+          props: { checked: item.done },
+          content: exportText(item.text.trim()),
+          children: [],
+        });
+      }
+      if (!title && items.length === 0) out.push({ type: "paragraph", content: exportText("（空清单）"), children: [] });
       continue;
     }
     out.push({ ...block, children: blocksForMarkdownExport(block.children || []) });

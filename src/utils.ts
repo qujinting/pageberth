@@ -11,7 +11,11 @@ export function colorFor(seed: string): string {
 export function initialOf(name: string): string {
   const t = name.trim();
   if (!t) return "?";
-  return Array.from(t)[0].toUpperCase();
+  // Guest labels look like「访客·安静海风·7C2A」; show the first theme character in the avatar
+  // so different guests do not all collapse to the same「访」glyph.
+  const guest = /^访客[·\s]+([\s\S]+)$/.exec(t);
+  const source = guest ? guest[1] : t;
+  return Array.from(source)[0].toUpperCase();
 }
 
 export function formatRelative(ts: number): string {

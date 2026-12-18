@@ -35,5 +35,7 @@ export interface PresenceUser {
   id?: string;
   name: string;
   color: string;
+  /** Browser · OS label for share guests (optional; members have no device label). */
+  device?: string;
   isSelf?: boolean;
 }

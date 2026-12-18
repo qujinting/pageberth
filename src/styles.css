@@ -3522,6 +3522,27 @@ a.home-card:hover .home-card-arrow {
 .block-dot {
   opacity: 0.55;
 }
+.poll-access-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 2px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.poll-access-badge.locked {
+  background: color-mix(in srgb, var(--blue-soft) 82%, transparent);
+  color: var(--blue-text);
+}
+.poll-access-badge.open {
+  background: var(--green-soft);
+  color: var(--green-text);
+}
 .block-edit-btn {
   display: inline-flex;
   align-items: center;
@@ -3705,6 +3726,35 @@ a.home-card:hover .home-card-arrow {
 .poll-hint.voted {
   color: var(--green-text);
   font-weight: 550;
+}
+.poll-access-desc {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--text-3);
+}
+.poll-access-seg {
+  align-self: flex-start;
+}
+.poll-access-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.poll-access-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--blue-soft);
+  color: var(--blue-text);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.poll-access-note svg {
+  flex: none;
+  margin-top: 2px;
 }
 
 /* chart */
@@ -4051,6 +4101,54 @@ a.home-card:hover .home-card-arrow {
 .share-banner svg {
   flex: none;
   margin-top: 2px;
+}
+.share-banner-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.share-self-id {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+.share-self-id i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+}
+.share-self-id strong {
+  font-weight: 650;
+  color: var(--text-2);
+  letter-spacing: 0.01em;
+}
+.share-self-id em {
+  font-style: normal;
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.share-self-id em::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--green, #4f8f7b);
+  vertical-align: 1px;
 }
 .share-banner.view {
   background: color-mix(in srgb, var(--blue-soft) 80%, transparent);

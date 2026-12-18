@@ -14,6 +14,7 @@ import {
   BarChart3,
   Check,
   ChartColumnBig,
+  Globe,
   LineChart as LineChartIcon,
   ListChecks,
   Lock,
@@ -81,9 +82,16 @@ function parseVotes(raw: string): VoteMap {
 function PollView({ block, editor }: { block: any; editor: any }) {
   const ui = useEditorUi();
   const canEdit = ui.canEdit && editor.isEditable !== false;
+  // Workspace owner/editors manage the poll; editable-share guests may edit the poll content
+  // only when the manager has switched this poll to「公开编辑」.
+  const isManager = ui.mode === "member" && canEdit;
+  const publicEdit: boolean = Boolean(block.props.publicEdit);
+  const pollEditable = canEdit && (isManager || publicEdit);
+  const canConfigurePublicEdit = isManager;
   const [editing, setEditing] = React.useState(false);
   const [questionDraft, setQuestionDraft] = React.useState("");
   const [multipleDraft, setMultipleDraft] = React.useState(false);
+  const [publicEditDraft, setPublicEditDraft] = React.useState(false);
   const [optionsDraft, setOptionsDraft] = React.useState<PollOption[]>([]);
 
   const question: string = block.props.question || "未命名投票";
@@ -102,31 +110,44 @@ function PollView({ block, editor }: { block: any; editor: any }) {
     }
   }
   const maxCount = Math.max(0, ...Array.from(counts.values()));
+  const formOpen = editing && pollEditable;
+
+  React.useEffect(() => {
+    // If the manager switches back to「仅投票」while a guest has the form open, close it live.
+    if (!pollEditable && editing) setEditing(false);
+  }, [pollEditable, editing]);
 
   function beginEdit() {
+    if (!pollEditable) return;
     setQuestionDraft(question);
     setMultipleDraft(multiple);
+    setPublicEditDraft(publicEdit);
     setOptionsDraft(options.map((o) => ({ ...o })));
     setEditing(true);
   }
 
   function saveEdit() {
+    if (!pollEditable) {
+      setEditing(false);
+      return;
+    }
     const cleaned = optionsDraft
       .map((o, i) => ({ id: o.id || newOptionId(), label: o.label.trim() || `选项 ${i + 1}` }))
       .slice(0, 10);
     if (cleaned.length < 2) return;
-    editor.updateBlock(block.id, {
-      props: {
-        question: questionDraft.trim() || "未命名投票",
-        multiple: multipleDraft,
-        options: JSON.stringify(cleaned),
-      },
-    });
+    const props: Record<string, any> = {
+      question: questionDraft.trim() || "未命名投票",
+      multiple: multipleDraft,
+      options: JSON.stringify(cleaned),
+    };
+    // Only workspace managers may change the public-edit policy; guests keep whatever the manager set.
+    if (canConfigurePublicEdit) props.publicEdit = publicEditDraft;
+    editor.updateBlock(block.id, { props });
     setEditing(false);
   }
 
   function toggleVote(optionId: string) {
-    if (!canEdit || editing) return;
+    if (!canEdit || formOpen) return;
     const current = votes[ui.voterKey] || [];
     let next: string[];
     if (multiple) {
@@ -141,7 +162,7 @@ function PollView({ block, editor }: { block: any; editor: any }) {
   }
 
   return (
-    <div className={`sd-block poll-block ${editing ? "is-editing" : ""}`} contentEditable={false}>
+    <div className={`sd-block poll-block ${formOpen ? "is-editing" : ""}`} contentEditable={false}>
       <div className="block-topline">
         <div className="block-type">
           <span className="block-type-icon poll">
@@ -150,15 +171,26 @@ function PollView({ block, editor }: { block: any; editor: any }) {
           <span>投票</span>
           <span className="block-dot">·</span>
           <span>{multiple ? "多选" : "单选"}</span>
+          <span
+            className={`poll-access-badge ${publicEdit ? "open" : "locked"}`}
+            title={
+              publicEdit
+                ? "公开编辑：可编辑分享的访客也可以修改投票的问题、选项和选择方式"
+                : "仅投票：可编辑分享的访客只能参与投票，不能修改投票内容；工作区成员仍可编辑"
+            }
+          >
+            {publicEdit ? <Globe size={11} /> : <Lock size={11} />}
+            {publicEdit ? "公开编辑" : "仅投票"}
+          </span>
         </div>
-        {canEdit && !editing && (
+        {pollEditable && !formOpen && (
           <button type="button" className="block-edit-btn" onClick={beginEdit}>
             <Pencil size={13} /> 编辑
           </button>
         )}
       </div>
 
-      {editing ? (
+      {formOpen ? (
         <div className="block-form">
           <label className="block-field">
             <span>问题</span>
@@ -183,6 +215,38 @@ function PollView({ block, editor }: { block: any; editor: any }) {
               </div>
             </div>
           </div>
+          {canConfigurePublicEdit ? (
+            <div className="block-field poll-access-field">
+              <span>公开编辑权限</span>
+              <div className="seg-control poll-access-seg" role="group" aria-label="公开编辑权限">
+                <button
+                  type="button"
+                  className={!publicEditDraft ? "active" : ""}
+                  aria-pressed={!publicEditDraft}
+                  onClick={() => setPublicEditDraft(false)}
+                >
+                  <Lock size={12} /> 仅投票
+                </button>
+                <button
+                  type="button"
+                  className={publicEditDraft ? "active" : ""}
+                  aria-pressed={publicEditDraft}
+                  onClick={() => setPublicEditDraft(true)}
+                >
+                  <Globe size={12} /> 公开编辑
+                </button>
+              </div>
+              <p className="poll-access-desc">
+                {publicEditDraft
+                  ? "可编辑分享链接的访客也能修改问题、选项与选择方式；工作区成员始终可编辑。"
+                  : "可编辑分享链接的访客只能参与投票，不能修改投票的问题、选项与选择方式；工作区成员始终可编辑。"}
+              </p>
+            </div>
+          ) : (
+            <div className="poll-access-note">
+              <Globe size={13} /> 管理者已开启「公开编辑」，你可以修改这个问题、选项与选择方式。
+            </div>
+          )}
           <div className="block-field">
             <span>选项</span>
             <div className="option-edit-list">
@@ -272,7 +336,7 @@ function PollView({ block, editor }: { block: any; editor: any }) {
                 <Lock size={12} /> 只读模式
               </span>
             ) : selected.length === 0 ? (
-              <span className="poll-hint">点击选项即可投票</span>
+              <span className="poll-hint">{!pollEditable ? "点击选项投票 · 投票内容由管理者设置" : "点击选项即可投票"}</span>
             ) : (
               <span className="poll-hint voted">已投票 · 再点一次可取消</span>
             )}
@@ -291,6 +355,7 @@ export const PollBlock = createReactBlockSpec(
       options: { default: JSON.stringify(DEFAULT_POLL_OPTIONS) },
       multiple: { default: false },
       votes: { default: "{}" },
+      publicEdit: { default: false },
     },
     content: "none",
   },

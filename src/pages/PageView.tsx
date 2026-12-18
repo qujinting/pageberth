@@ -257,7 +257,19 @@ export default function PageView() {
 
   const displayTitle = title || "未命名";
   const saveLabel = saveState === "saving" ? "正在保存…" : saveState === "error" ? "保存失败" : "已保存";
-  const others = presence.filter((u) => !u.isSelf).slice(0, 4);
+  const otherPresence = React.useMemo(() => {
+    const seen = new Set<string>();
+    const list: PresenceUser[] = [];
+    for (const u of presence) {
+      if (u.isSelf) continue;
+      const key = u.id || `client:${u.clientId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(u);
+    }
+    return list;
+  }, [presence]);
+  const others = otherPresence.slice(0, 4);
 
   const breadcrumbs = React.useMemo(() => {
     const chain: PageMeta[] = [];
@@ -319,10 +331,17 @@ export default function PageView() {
             <Search size={18} />
           </button>
           {others.length > 0 && (
-            <div className="presence-stack" aria-label={`${others.length} 位协作者在线`}>
-              {others.map((u) => (
-                <Avatar key={u.clientId} name={u.name} color={u.color} size={28} className="presence-avatar" title={`${u.name} 在线`} />
-              ))}
+    <div className="presence-stack" aria-label={`${otherPresence.length} 位协作者在线`}>
+      {others.map((u) => (
+        <Avatar
+          key={u.id || u.clientId}
+          name={u.name}
+          color={u.color}
+          size={28}
+          className="presence-avatar"
+          title={`${u.name}${u.device ? ` · ${u.device}` : ""} 在线`}
+        />
+      ))}
             </div>
           )}
           <div className={`collab-pill status-${collabStatus}`} title={STATUS_LABEL[collabStatus]}>

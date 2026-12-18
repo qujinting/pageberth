@@ -15,9 +15,10 @@ import {
 import { ApiError, api, errorMessage } from "../api";
 import { Avatar, Logo, Spinner } from "../components/ui";
 import { DocEditor, type CollabStatus } from "../editor/DocEditor";
+import { createGuestIdentity, type GuestIdentity } from "../fingerprint";
 import { useToast } from "../toast";
 import type { PresenceUser, ShareRole } from "../types";
-import { colorFor, useDarkTheme } from "../utils";
+import { useDarkTheme } from "../utils";
 
 interface SharePageInfo {
   id: string;
@@ -28,38 +29,6 @@ interface SharePageInfo {
 }
 
 type Phase = "resolving" | "ready" | "invalid" | "error";
-
-const GUEST_ADJ = ["安静", "认真", "早起", "好奇", "温柔", "勇敢", "慢热", "机灵", "清爽", "踏实"];
-const GUEST_NOUN = ["海风", "橘子", "松果", "纸鹤", "月光", "云朵", "山茶", "小溪", "青柠", "麦穗"];
-
-function makeGuest(token: string): { id: string; name: string; color: string } {
-  const key = `superdoc-guest-${token.slice(0, 20)}`;
-  try {
-    const saved = sessionStorage.getItem(key);
-    if (saved) {
-      const g = JSON.parse(saved);
-      if (g?.id && g?.name && g?.color) return g;
-    }
-  } catch {
-    /* ignore */
-  }
-  let id = "";
-  try {
-    id = crypto.randomUUID();
-  } catch {
-    id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  }
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 33 + id.charCodeAt(i)) >>> 0;
-  const name = `访客·${GUEST_ADJ[h % GUEST_ADJ.length]}${GUEST_NOUN[Math.floor(h / 7) % GUEST_NOUN.length]}`;
-  const guest = { id, name, color: colorFor(id) };
-  try {
-    sessionStorage.setItem(key, JSON.stringify(guest));
-  } catch {
-    /* ignore */
-  }
-  return guest;
-}
 
 export default function ShareView() {
   const { token = "" } = useParams();
@@ -72,7 +41,17 @@ export default function ShareView() {
   const [presence, setPresence] = React.useState<PresenceUser[]>([]);
   const [status, setStatus] = React.useState<CollabStatus>("connecting");
   const [reloadKey, setReloadKey] = React.useState(0);
-  const guest = React.useMemo(() => makeGuest(token), [token]);
+  const [guest, setGuest] = React.useState<GuestIdentity | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void createGuestIdentity().then((identity) => {
+      if (!cancelled) setGuest(identity);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -114,16 +93,28 @@ export default function ShareView() {
     };
   }, [token, reloadKey]);
 
-  const onlineCount = Math.max(1, presence.length);
+  // Multiple tabs of the same browser share one guest identity: count people, not connections.
+  const uniquePresence = React.useMemo(() => {
+    const seen = new Set<string>();
+    const list: PresenceUser[] = [];
+    for (const u of presence) {
+      const key = u.id || `client:${u.clientId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(u);
+    }
+    return list;
+  }, [presence]);
+  const onlineCount = Math.max(1, uniquePresence.length);
   const role: ShareRole = info?.role || "view";
 
-  if (phase === "resolving") {
+  if (phase === "resolving" || (phase === "ready" && !guest)) {
     return (
       <div className="share-center-page">
         <Logo size={34} />
         <div className="share-loading">
           <Spinner />
-          <span>正在打开分享页面…</span>
+          <span>{phase === "resolving" ? "正在打开分享页面…" : "正在识别访客环境…"}</span>
         </div>
       </div>
     );
@@ -169,6 +160,7 @@ export default function ShareView() {
       </div>
     );
   }
+  if (!guest) return null;
 
   const statusLabel: Record<CollabStatus, string> = {
     synced: "内容已实时同步",
@@ -184,10 +176,17 @@ export default function ShareView() {
           <Logo size={28} />
         </Link>
         <div className="share-topbar-right">
-          {presence.length > 1 && (
-            <div className="presence-stack" aria-label={`${presence.length} 人在线`}>
-              {presence.slice(0, 5).map((u) => (
-                <Avatar key={u.clientId} name={u.name} color={u.color} size={27} className="presence-avatar" title={`${u.name}${u.isSelf ? "（你）" : ""}`} />
+          {uniquePresence.length > 1 && (
+            <div className="presence-stack" aria-label={`${uniquePresence.length} 人在线`}>
+              {uniquePresence.slice(0, 5).map((u) => (
+                <Avatar
+                  key={u.id || u.clientId}
+                  name={u.name}
+                  color={u.color}
+                  size={27}
+                  className="presence-avatar"
+                  title={`${u.name}${u.device ? ` · ${u.device}` : ""}${u.isSelf ? "（你）" : ""}`}
+                />
               ))}
             </div>
           )}
@@ -215,9 +214,17 @@ export default function ShareView() {
           {role === "edit" ? (
             <div className="share-banner edit">
               <ShieldCheck size={16} />
-              <span>
-                你正在通过可编辑分享访问此页面，修改会实时同步给所有协作者，并保存到文档中。请友善协作。
-              </span>
+              <div className="share-banner-text">
+                <span>你正在通过可编辑分享访问此页面，修改会实时同步给所有协作者，并保存到文档中。请友善协作。</span>
+                <span
+                  className="share-self-id"
+                  title={`访客标识由浏览器环境指纹与本地标识生成（指纹摘要 ${guest.fpCode}），同一浏览器会保持一致；仅用于区分在线协作者与投票身份`}
+                >
+                  <i style={{ background: guest.color }} />
+                  你的访客标识：<strong>{guest.name}</strong>
+                  <em>{guest.device}</em>
+                </span>
+              </div>
             </div>
           ) : (
             <div className="share-banner view">

@@ -30,7 +30,7 @@ export interface DocEditorProps {
   mode: "member" | "share";
   shareToken?: string;
   role: Role | ShareRole;
-  user: { id: string; name: string; color: string };
+  user: { id: string; name: string; color: string; device?: string };
   theme: "light" | "dark";
   onPresence?: (users: PresenceUser[]) => void;
   onStatus?: (status: CollabStatus) => void;
@@ -112,8 +112,13 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
   const voterKey = `${mode === "member" ? "u" : "g"}:${user.id}`;
   const cb = React.useRef({ onPresence, onStatus, onAuthError, onError });
   cb.current = { onPresence, onStatus, onAuthError, onError };
-  const identity = React.useRef({ id: user.id, name: user.name, color: user.color });
-  identity.current = { id: user.id, name: user.name, color: user.color };
+  const identity = React.useRef<{ id: string; name: string; color: string; device?: string }>({
+    id: user.id,
+    name: user.name,
+    color: user.color,
+    device: user.device,
+  });
+  identity.current = { id: user.id, name: user.name, color: user.color, device: user.device };
 
   const collab = React.useMemo(() => {
     const ydoc = new Y.Doc();
@@ -133,13 +138,21 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
             id: typeof u.id === "string" ? u.id : undefined,
             name: u.name,
             color: typeof u.color === "string" ? u.color : identity.current.color,
+            device: typeof u.device === "string" ? u.device : undefined,
             isSelf: clientId === ydoc.clientID,
           });
         }
       }
       // Keep ourselves visible even before the awareness state round-trips.
       if (!out.some((u) => u.isSelf)) {
-        out.unshift({ clientId: ydoc.clientID, id: identity.current.id, name: identity.current.name, color: identity.current.color, isSelf: true });
+        out.unshift({
+          clientId: ydoc.clientID,
+          id: identity.current.id,
+          name: identity.current.name,
+          color: identity.current.color,
+          device: identity.current.device,
+          isSelf: true,
+        });
       }
       cb.current.onPresence?.(out);
     };
@@ -245,7 +258,7 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
       dictionary: zh,
       collaboration: {
         fragment: collab.fragment,
-        user: { id: identity.current.id, name: identity.current.name, color: identity.current.color },
+        user: { id: identity.current.id, name: identity.current.name, color: identity.current.color, device: identity.current.device },
         provider: { awareness: collab.awareness },
         showCursorLabels: "activity",
       },
@@ -259,7 +272,12 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
   React.useEffect(() => {
     // Parent state updates must happen after commit, not while DocEditor renders
     // (provider construction / initial awareness emission previously ran in useMemo).
-    collab.provider.setAwarenessField("user", { id: identity.current.id, name: identity.current.name, color: identity.current.color });
+    collab.provider.setAwarenessField("user", {
+      id: identity.current.id,
+      name: identity.current.name,
+      color: identity.current.color,
+      device: identity.current.device,
+    });
     cb.current.onStatus?.("connecting");
     collab.schedulePresence();
     return () => {
@@ -291,7 +309,7 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
   }, [editor, apiRef]);
 
   return (
-    <EditorUiContext.Provider value={{ theme, canEdit, voterKey }}>
+    <EditorUiContext.Provider value={{ theme, canEdit, voterKey, mode, role }}>
       <div className={`sd-editor ${canEdit ? "" : "is-readonly"}`}>
         <BlockNoteContext.Provider value={{ colorSchemePreference: theme }}>
           <BlockNoteView editor={editor} theme={bnTheme as any} editable={canEdit} slashMenu={false}>

@@ -72,6 +72,9 @@ export const config = {
   versionIntervalMs:
     process.env.VERSION_INTERVAL_MS !== undefined ? Math.max(0, Number(process.env.VERSION_INTERVAL_MS) || 0) : 5 * 60 * 1000,
   versionLimit: Math.max(5, Number(process.env.VERSION_LIMIT) || 50),
+  // Yjs updates are still relayed to collaborators immediately; these only pace SQLite snapshots.
+  collabDebounceMs: Math.max(100, Number(process.env.COLLAB_DEBOUNCE_MS || 1000) || 1000),
+  collabMaxDebounceMs: Math.max(100, Number(process.env.COLLAB_MAX_DEBOUNCE_MS || 5000) || 5000),
 };
 
 export const allowedOrigins = new Set(

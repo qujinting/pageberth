@@ -133,8 +133,10 @@ export const collabServer = new Server<CollabContext>({
   port: config.collabPort,
   address: "127.0.0.1",
   quiet: true,
-  debounce: 500,
-  maxDebounce: 2000,
+  // Trailing debounce saves once typing pauses; maxDebounce is the hard upper bound between
+  // SQLite checkpoints during continuous typing (relay to collaborators stays real-time).
+  debounce: config.collabDebounceMs,
+  maxDebounce: Math.max(config.collabDebounceMs, config.collabMaxDebounceMs),
   unloadImmediately: true,
   async onAuthenticate({ request, documentName, requestHeaders, connectionConfig }) {
     const url = new URL(request.url, "http://internal.local");

@@ -3217,6 +3217,9 @@ a.home-card:hover .home-card-arrow {
 .save-state.save-saving {
   color: var(--text-2);
 }
+.save-state.save-editing {
+  color: var(--text-2);
+}
 .save-state.save-error {
   color: var(--danger);
 }

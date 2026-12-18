@@ -16,6 +16,7 @@ import {
   Layers,
   Lock,
   Menu,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -34,8 +35,8 @@ import type { PageMeta, PresenceUser } from "../types";
 import { colorFor, formatRelative, useNow } from "../utils";
 import { useWorkspace } from "../workspace-context";
 
-type SaveState = "saved" | "saving" | "error" | "offline";
-type SectionSaveState = "saved" | "saving" | "error";
+type SaveState = "saved" | "editing" | "saving" | "error" | "offline";
+type SectionSaveState = "saved" | "editing" | "saving" | "error";
 
 const STATUS_LABEL: Record<CollabStatus, string> = {
   synced: "实时协同中",
@@ -45,7 +46,11 @@ const STATUS_LABEL: Record<CollabStatus, string> = {
 };
 
 const TITLE_SAVE_DEBOUNCE_MS = 600;
-const BODY_STORE_ACK_TIMEOUT_MS = 12_000;
+// Matches the default server-side collaboration persistence debounce. Local edits stay in the
+// "编辑中…" state during this window; only after it elapses do we show "正在保存…" awaiting the
+// server's SQLite receipt.
+const BODY_SAVE_QUIET_MS = 1000;
+const BODY_STORE_ACK_TIMEOUT_MS = 15_000;
 
 function formatExactTime(ts: number): string {
   const d = new Date(ts);
@@ -84,6 +89,10 @@ export default function PageView() {
   const timerRef = React.useRef<number | null>(null);
   const titleSeqRef = React.useRef(0);
   const updatedAtRef = React.useRef(0);
+  const bodyQuietTimerRef = React.useRef<number | null>(null);
+  const bodySettleTimerRef = React.useRef<number | null>(null);
+  const bodyDirtyRef = React.useRef(false);
+  const lastLocalEditPerfRef = React.useRef(-Infinity);
   const savedRef = React.useRef("");
   const pendingRef = React.useRef<string | null>(null);
   const manualSaveInFlightRef = React.useRef(false);
@@ -93,17 +102,21 @@ export default function PageView() {
   pageIdRef.current = pageId;
 
   // Aggregate title HTTP saves and body Yjs persistence independently:
-  // - an error in either channel stays visible until that channel succeeds;
-  // - pending body edits during a dropped collaboration socket show "等待同步…" rather than
-  //   claiming they are saved (they are only queued in the local Y.Doc until reconnected).
+  // - local typing shows "编辑中…" (nothing is submitted yet);
+  // - only when the idle window for the server debounce elapses does it switch to "正在保存…"
+  //   while waiting for the SQLite receipt;
+  // - errors stay visible until that channel succeeds, and pending edits while disconnected
+  //   show "等待同步…" rather than claiming they are saved.
   const saveState: SaveState =
     titleSaveState === "error" || bodySaveState === "error"
       ? "error"
-      : bodySaveState === "saving" && (collabStatus !== "synced" || !isOnline)
+      : (bodySaveState === "editing" || bodySaveState === "saving") && (collabStatus !== "synced" || !isOnline)
         ? "offline"
         : titleSaveState === "saving" || bodySaveState === "saving"
           ? "saving"
-          : "saved";
+          : titleSaveState === "editing" || bodySaveState === "editing"
+            ? "editing"
+            : "saved";
 
   const patchPage = ws.patchPage;
 
@@ -131,6 +144,8 @@ export default function PageView() {
     setTitleSaveState("saved");
     setBodySaveState("saved");
     updatedAtRef.current = 0;
+    bodyDirtyRef.current = false;
+    lastLocalEditPerfRef.current = -Infinity;
     titleSeqRef.current += 1;
     setPresence([]);
     setCollabStatus("connecting");
@@ -139,6 +154,14 @@ export default function PageView() {
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (bodyQuietTimerRef.current) {
+      window.clearTimeout(bodyQuietTimerRef.current);
+      bodyQuietTimerRef.current = null;
+    }
+    if (bodySettleTimerRef.current) {
+      window.clearTimeout(bodySettleTimerRef.current);
+      bodySettleTimerRef.current = null;
     }
 
     api<{ page: PageMeta }>(`/api/pages/${encodeURIComponent(pageId)}`)
@@ -174,6 +197,14 @@ export default function PageView() {
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
+      }
+      if (bodyQuietTimerRef.current) {
+        window.clearTimeout(bodyQuietTimerRef.current);
+        bodyQuietTimerRef.current = null;
+      }
+      if (bodySettleTimerRef.current) {
+        window.clearTimeout(bodySettleTimerRef.current);
+        bodySettleTimerRef.current = null;
       }
       // Flush a pending title edit if the user navigates away quickly.
       const pending = pendingRef.current;
@@ -226,7 +257,7 @@ export default function PageView() {
         if (pageIdRef.current === id && seq === titleSeqRef.current) {
           const stillDirty = pendingTitle() !== null && pendingTitle() !== clean;
           if (!stillDirty) pendingRef.current = null;
-          setTitleSaveState(stillDirty ? "saving" : "saved");
+          setTitleSaveState(stillDirty ? "editing" : "saved");
         }
         return true;
       }
@@ -242,7 +273,7 @@ export default function PageView() {
         updatedAtRef.current = mergedUpdatedAt;
         setPage((p) => (p ? { ...p, title: data.page.title, updatedAt: mergedUpdatedAt } : p));
         patchPage(id, { title: data.page.title, updatedAt: mergedUpdatedAt });
-        setTitleSaveState(hasNewerPending ? "saving" : "saved");
+        setTitleSaveState(hasNewerPending ? "editing" : "saved");
         if (document.activeElement !== titleRef.current && (value.trim() === "" || clean !== value)) {
           setTitle(data.page.title);
         }
@@ -262,7 +293,7 @@ export default function PageView() {
     const value = e.target.value.replace(/\n/g, "");
     setTitle(value);
     pendingRef.current = value;
-    setTitleSaveState("saving");
+    setTitleSaveState("editing");
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
@@ -286,6 +317,16 @@ export default function PageView() {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (bodyQuietTimerRef.current) {
+      window.clearTimeout(bodyQuietTimerRef.current);
+      bodyQuietTimerRef.current = null;
+    }
+    if (bodySettleTimerRef.current) {
+      window.clearTimeout(bodySettleTimerRef.current);
+      bodySettleTimerRef.current = null;
+    }
+    bodyDirtyRef.current = false;
+    lastLocalEditPerfRef.current = -Infinity;
     pendingRef.current = null;
     savedRef.current = updated.title;
     const mergedUpdatedAt = Math.max(updatedAtRef.current, updated.updatedAt);
@@ -299,28 +340,76 @@ export default function PageView() {
 
   const handleLocalChange = React.useCallback(() => {
     if (!ws.canEdit || !pageIdRef.current) return;
-    // Actual persistence is confirmed by the collaboration server's "superdoc:stored" receipt;
-    // there is no client-side timer guessing that content was saved.
-    setBodySaveState("saving");
+    // Do not claim to be saving on every keystroke: while the user is actively editing (and
+    // during the server's idle debounce window) show "编辑中…". Only after the quiet window
+    // elapses do we show "正在保存…" awaiting the server's SQLite receipt.
+    lastLocalEditPerfRef.current = performance.now();
+    bodyDirtyRef.current = true;
+    if (bodySettleTimerRef.current) {
+      window.clearTimeout(bodySettleTimerRef.current);
+      bodySettleTimerRef.current = null;
+    }
+    setBodySaveState("editing");
+    if (bodyQuietTimerRef.current) window.clearTimeout(bodyQuietTimerRef.current);
+    bodyQuietTimerRef.current = window.setTimeout(() => {
+      bodyQuietTimerRef.current = null;
+      if (!bodyDirtyRef.current) return;
+      // The server debounce window has elapsed; persistence is now due/in flight.
+      setBodySaveState((state) => (state === "editing" ? "saving" : state));
+    }, BODY_SAVE_QUIET_MS);
   }, [ws.canEdit]);
 
   const handleRemoteContentChange = React.useCallback(() => {
     if (!pageIdRef.current) return;
     // A collaborator's update is in the live document and queued for the next Hocuspocus store.
-    // Keep "正在保存…" (or "等待同步…" if our socket is down) until the server confirms the commit.
-    setBodySaveState("saving");
+    // If we are not locally mid-edit, show "正在保存…" (or "等待同步…" while offline) until the
+    // server confirms the commit; our own "编辑中…" state takes precedence meanwhile.
+    if (!bodyDirtyRef.current) setBodySaveState("saving");
   }, []);
 
   const handleStored = React.useCallback(
     (storedAt: number) => {
       const id = pageIdRef.current;
       if (!id) return;
-      setBodySaveState("saved");
-      if (!Number.isFinite(storedAt) || storedAt <= 0) return;
-      const next = Math.max(updatedAtRef.current, storedAt);
-      updatedAtRef.current = next;
-      setPage((p) => (p && p.id === id ? { ...p, updatedAt: next } : p));
-      patchPage(id, { updatedAt: next });
+      if (Number.isFinite(storedAt) && storedAt > 0) {
+        const next = Math.max(updatedAtRef.current, storedAt);
+        updatedAtRef.current = next;
+        setPage((p) => (p && p.id === id ? { ...p, updatedAt: next } : p));
+        patchPage(id, { updatedAt: next });
+      }
+      if (!bodyDirtyRef.current) {
+        setBodySaveState("saved");
+        return;
+      }
+      const quietFor = performance.now() - lastLocalEditPerfRef.current;
+      if (quietFor >= BODY_SAVE_QUIET_MS) {
+        // Receipt arrived after the idle window: the persisted state includes the last edits.
+        if (bodyQuietTimerRef.current) {
+          window.clearTimeout(bodyQuietTimerRef.current);
+          bodyQuietTimerRef.current = null;
+        }
+        if (bodySettleTimerRef.current) {
+          window.clearTimeout(bodySettleTimerRef.current);
+          bodySettleTimerRef.current = null;
+        }
+        bodyDirtyRef.current = false;
+        setBodySaveState("saved");
+      } else if (bodySettleTimerRef.current === null) {
+        // A periodic maxDebounce checkpoint can land while the user is still typing. Record its
+        // timestamp, keep "编辑中…", and settle only if typing stays quiet for the full window.
+        // Any newer keystroke cancels this timer and keeps the dirty state until the next receipt.
+        const remaining = Math.max(40, BODY_SAVE_QUIET_MS - quietFor);
+        bodySettleTimerRef.current = window.setTimeout(() => {
+          bodySettleTimerRef.current = null;
+          if (!bodyDirtyRef.current) return;
+          if (bodyQuietTimerRef.current) {
+            window.clearTimeout(bodyQuietTimerRef.current);
+            bodyQuietTimerRef.current = null;
+          }
+          bodyDirtyRef.current = false;
+          setBodySaveState("saved");
+        }, remaining);
+      }
     },
     [patchPage],
   );
@@ -333,7 +422,7 @@ export default function PageView() {
       updatedAtRef.current = next;
       // Only an unsaved local title edit wins over the remote rename. Merely having the caret
       // parked in the title field (no pending changes) must not freeze the displayed title.
-      const localTitleDirty = pendingRef.current !== null || titleSaveState === "saving";
+      const localTitleDirty = pendingRef.current !== null || titleSaveState === "saving" || titleSaveState === "editing";
       if (!localTitleDirty) {
         savedRef.current = meta.title;
         titleSeqRef.current += 1;
@@ -369,7 +458,7 @@ export default function PageView() {
     }
     const id = pageIdRef.current;
     if (!id) return;
-    if (bodySaveState === "error" || (bodySaveState === "saving" && collabStatus !== "synced")) {
+    if (bodySaveState === "error" || ((bodySaveState === "editing" || bodySaveState === "saving") && collabStatus !== "synced")) {
       toast.info("正文尚未同步到服务器，请等待保存完成后再手动创建快照");
       return;
     }
@@ -497,7 +586,15 @@ export default function PageView() {
 
   const displayTitle = title || "未命名";
   const saveLabel =
-    saveState === "saving" ? "正在保存…" : saveState === "offline" ? "等待同步…" : saveState === "error" ? "保存失败" : "已保存";
+    saveState === "editing"
+      ? "编辑中…"
+      : saveState === "saving"
+        ? "正在保存…"
+        : saveState === "offline"
+          ? "等待同步…"
+          : saveState === "error"
+            ? "保存失败"
+            : "已保存";
   const collabDisplayStatus: CollabStatus = !isOnline ? "reconnecting" : collabStatus;
   const collabDisplayLabel = !isOnline ? "网络已断开" : STATUS_LABEL[collabStatus];
   const otherPresence = React.useMemo(() => {
@@ -600,6 +697,8 @@ export default function PageView() {
               <span className={`save-state save-${saveState}`} aria-live="polite">
                 {saveState === "saved" ? (
                   <Check size={13} />
+                ) : saveState === "editing" ? (
+                  <Pencil size={13} />
                 ) : saveState === "saving" ? (
                   <span className="mini-spinner" />
                 ) : saveState === "offline" ? (

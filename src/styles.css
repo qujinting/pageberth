@@ -2909,6 +2909,7 @@ a.home-card:hover .home-card-arrow {
   outline-offset: 1px;
 }
 .share-time-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2922,17 +2923,14 @@ a.home-card:hover .home-card-arrow {
   font-weight: 600;
   color: var(--text-2);
 }
-.share-time-select-wrap {
-  position: relative;
+.share-time-trigger {
   display: inline-flex;
   align-items: center;
-}
-.share-time-select-wrap select {
-  appearance: none;
-  -webkit-appearance: none;
+  justify-content: space-between;
+  gap: 5px;
   height: 30px;
   min-width: 58px;
-  padding: 0 24px 0 10px;
+  padding: 0 8px 0 10px;
   border-radius: 8px;
   border: 1px solid var(--line-strong);
   background: var(--bg);
@@ -2941,26 +2939,34 @@ a.home-card:hover .home-card-arrow {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
-.share-time-select-wrap select:hover:not(:disabled) {
+.share-time-trigger:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
   background: var(--bg-elevated);
 }
-.share-time-select-wrap select:focus-visible {
+.share-time-trigger:focus-visible {
   outline: none;
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.share-time-select-wrap select:disabled {
+.share-time-trigger.is-open {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.share-time-trigger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.share-time-select-wrap > svg {
-  position: absolute;
-  right: 8px;
-  pointer-events: none;
+.share-time-trigger > svg {
+  flex: none;
   color: var(--text-3);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+.share-time-trigger.is-open > svg {
+  transform: rotate(180deg);
+  color: var(--accent-text);
 }
 .share-time-colon {
   margin: 0 -1px;
@@ -2974,6 +2980,85 @@ a.home-card:hover .home-card-arrow {
   letter-spacing: 0.02em;
   color: var(--text-3);
   white-space: nowrap;
+}
+.share-time-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 9px);
+  z-index: 5;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: timeMenuPop 0.14s ease both;
+}
+@keyframes timeMenuPop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.share-time-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+}
+.share-time-menu-head span:last-child {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.share-time-grid {
+  display: grid;
+  gap: 4px;
+}
+.share-time-grid.is-hours {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.share-time-grid.is-minutes {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+.share-time-option {
+  height: 29px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+.share-time-grid.is-minutes .share-time-option {
+  font-size: 11.5px;
+}
+.share-time-option:hover:not(.is-selected) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.share-time-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.share-time-option.is-selected {
+  background: linear-gradient(180deg, #df8161 0%, #d47454 100%);
+  color: #fffaf6;
+  font-weight: 750;
+  box-shadow: 0 3px 8px rgba(196, 95, 64, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .share-expiry-save,
 .share-expiry-off {

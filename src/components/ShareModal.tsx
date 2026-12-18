@@ -259,7 +259,7 @@ export function ShareModal({
                 disabled={!canSaveExpiry}
                 onClick={() => void saveExpiry(chosenExpiry)}
               >
-                {expiryBusy ? "保存中…" : publicExpiresAt !== null ? "更新日期" : "设置有效期"}
+                {expiryBusy ? "保存中…" : "确认"}
               </button>
               {publicExpiresAt !== null && (
                 <button

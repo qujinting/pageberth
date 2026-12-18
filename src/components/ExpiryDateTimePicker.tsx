@@ -42,6 +42,7 @@ export function ExpiryDateTimePicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [openTimePart, setOpenTimePart] = React.useState<"hour" | "minute" | null>(null);
   const [viewMonth, setViewMonth] = React.useState(() => monthStart(Date.now()));
   const rootRef = React.useRef<HTMLDivElement>(null);
 
@@ -52,10 +53,14 @@ export function ExpiryDateTimePicker({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      // Escape closes only the calendar; the surrounding modal stays open.
+      // Escape closes the time-option panel first, then the calendar; the modal stays open.
       e.preventDefault();
       e.stopPropagation();
-      setOpen(false);
+      if (openTimePart !== null) setOpenTimePart(null);
+      else {
+        setOpenTimePart(null);
+        setOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey, true);
@@ -63,11 +68,18 @@ export function ExpiryDateTimePicker({
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open]);
+  }, [open, openTimePart]);
 
   React.useEffect(() => {
-    if (disabled) setOpen(false);
+    if (disabled) {
+      setOpenTimePart(null);
+      setOpen(false);
+    }
   }, [disabled]);
+
+  React.useEffect(() => {
+    if (value === null) setOpenTimePart(null);
+  }, [value]);
 
   const now = Date.now();
   const todayStart = startOfDay(new Date(now));
@@ -91,6 +103,7 @@ export function ExpiryDateTimePicker({
       const basis = value !== null && value > Date.now() ? value : Date.now();
       setViewMonth(monthStart(basis));
     }
+    setOpenTimePart(null);
     setOpen((v) => !v);
   }
 
@@ -103,6 +116,7 @@ export function ExpiryDateTimePicker({
     const base = value !== null ? new Date(value) : null;
     const next = new Date(day.getFullYear(), day.getMonth(), day.getDate(), base ? base.getHours() : 23, base ? base.getMinutes() : 59, 0, 0);
     setViewMonth(monthStart(next.getTime()));
+    setOpenTimePart(null);
     commit(next.getTime());
   }
 
@@ -110,6 +124,7 @@ export function ExpiryDateTimePicker({
     const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
     d.setSeconds(0, 0);
     setViewMonth(monthStart(d.getTime()));
+    setOpenTimePart(null);
     commit(d.getTime());
   }
 
@@ -117,6 +132,7 @@ export function ExpiryDateTimePicker({
     if (value === null) return;
     const d = new Date(value);
     d.setHours(hours, minutes, 0, 0);
+    setOpenTimePart(null);
     commit(d.getTime());
   }
 
@@ -208,40 +224,66 @@ export function ExpiryDateTimePicker({
 
           <div className="share-time-row">
             <span className="share-time-label">时间</span>
-            <div className="share-time-select-wrap">
-              <select
-                aria-label="小时（24 小时制）"
-                value={selectedHours !== null ? pad2(selectedHours) : ""}
-                disabled={value === null}
-                onChange={(e) => chooseTime(Number(e.target.value), selectedMinutes ?? 0)}
-              >
-                {selectedHours === null && <option value="">--</option>}
-                {HOURS.map((h) => (
-                  <option key={h} value={pad2(h)}>
-                    {pad2(h)}
-                  </option>
-                ))}
-              </select>
+            <button
+              type="button"
+              className={`share-time-trigger ${openTimePart === "hour" ? "is-open" : ""}`}
+              disabled={value === null}
+              aria-label="小时（24 小时制）"
+              aria-haspopup="listbox"
+              aria-expanded={openTimePart === "hour"}
+              onClick={() => setOpenTimePart((part) => (part === "hour" ? null : "hour"))}
+            >
+              <span>{selectedHours !== null ? pad2(selectedHours) : "--"}</span>
               <ChevronDown size={12} aria-hidden="true" />
-            </div>
+            </button>
             <span className="share-time-colon">:</span>
-            <div className="share-time-select-wrap">
-              <select
-                aria-label="分钟"
-                value={selectedMinutes !== null ? pad2(selectedMinutes) : ""}
-                disabled={value === null}
-                onChange={(e) => chooseTime(selectedHours ?? 23, Number(e.target.value))}
-              >
-                {selectedMinutes === null && <option value="">--</option>}
-                {MINUTES.map((m) => (
-                  <option key={m} value={pad2(m)}>
-                    {pad2(m)}
-                  </option>
-                ))}
-              </select>
+            <button
+              type="button"
+              className={`share-time-trigger ${openTimePart === "minute" ? "is-open" : ""}`}
+              disabled={value === null}
+              aria-label="分钟"
+              aria-haspopup="listbox"
+              aria-expanded={openTimePart === "minute"}
+              onClick={() => setOpenTimePart((part) => (part === "minute" ? null : "minute"))}
+            >
+              <span>{selectedMinutes !== null ? pad2(selectedMinutes) : "--"}</span>
               <ChevronDown size={12} aria-hidden="true" />
-            </div>
+            </button>
             <span className="share-time-hint">24 小时制</span>
+
+            {openTimePart !== null && value !== null && (
+              <div
+                className="share-time-menu"
+                role="listbox"
+                data-time-part={openTimePart}
+                aria-label={openTimePart === "hour" ? "选择小时" : "选择分钟"}
+              >
+                <div className="share-time-menu-head">
+                  <span>{openTimePart === "hour" ? "选择小时" : "选择分钟"}</span>
+                  <span>24 小时制</span>
+                </div>
+                <div className={`share-time-grid ${openTimePart === "hour" ? "is-hours" : "is-minutes"}`}>
+                  {(openTimePart === "hour" ? HOURS : MINUTES).map((n) => {
+                    const selected = openTimePart === "hour" ? selectedHours === n : selectedMinutes === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        role="option"
+                        data-value={pad2(n)}
+                        aria-selected={selected}
+                        className={`share-time-option ${selected ? "is-selected" : ""}`}
+                        onClick={() =>
+                          openTimePart === "hour" ? chooseTime(n, selectedMinutes ?? 0) : chooseTime(selectedHours ?? 23, n)
+                        }
+                      >
+                        {pad2(n)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

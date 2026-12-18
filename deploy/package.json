@@ -1,0 +1,19 @@
+{
+  "name": "superdoc-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SuperDoc production runtime (server bundle + client dist)",
+  "scripts": {
+    "start": "node server-dist/index.js"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^9.2.1",
+    "@fastify/static": "^8.3.0",
+    "@hocuspocus/server": "4.11.0",
+    "ali-oss": "^6.23.0",
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.7.0",
+    "yjs": "^13.6.33"
+  }
+}

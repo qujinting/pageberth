@@ -1,0 +1,11 @@
+[Unit]
+Description=SuperDoc health check timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=superdoc-healthcheck.service
+
+[Install]
+WantedBy=timers.target

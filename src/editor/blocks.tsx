@@ -1,0 +1,831 @@
+import * as React from "react";
+import {
+  BlockNoteSchema,
+  defaultBlockSpecs,
+  filterSuggestionItems,
+  insertOrUpdateBlockForSlashMenu,
+} from "@blocknote/core";
+import { createReactBlockSpec, getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
+import * as echarts from "echarts/core";
+import { BarChart, LineChart, PieChart } from "echarts/charts";
+import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+import {
+  BarChart3,
+  Check,
+  ChartColumnBig,
+  LineChart as LineChartIcon,
+  ListChecks,
+  Lock,
+  Pencil,
+  PieChart as PieChartIcon,
+  Plus,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import { useEditorUi } from "./context";
+
+echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+
+// ───────────────────────────── Poll / vote block ─────────────────────────────
+
+interface PollOption {
+  id: string;
+  label: string;
+}
+
+type VoteMap = Record<string, string[]>;
+
+const DEFAULT_POLL_OPTIONS: PollOption[] = [
+  { id: "a", label: "方案 A：先打磨体验" },
+  { id: "b", label: "方案 B：先扩充功能" },
+  { id: "c", label: "都可以，听大家的" },
+];
+
+function newOptionId(): string {
+  return "o" + Math.random().toString(36).slice(2, 9);
+}
+
+function parseOptions(raw: string): PollOption[] {
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      const clean = arr
+        .filter((o) => o && typeof o.id === "string" && typeof o.label === "string")
+        .map((o) => ({ id: o.id, label: o.label }));
+      if (clean.length >= 2) return clean;
+    }
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_POLL_OPTIONS;
+}
+
+function parseVotes(raw: string): VoteMap {
+  try {
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      const out: VoteMap = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
+      }
+      return out;
+    }
+  } catch {
+    /* ignore corrupted value */
+  }
+  return {};
+}
+
+function PollView({ block, editor }: { block: any; editor: any }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const [editing, setEditing] = React.useState(false);
+  const [questionDraft, setQuestionDraft] = React.useState("");
+  const [multipleDraft, setMultipleDraft] = React.useState(false);
+  const [optionsDraft, setOptionsDraft] = React.useState<PollOption[]>([]);
+
+  const question: string = block.props.question || "未命名投票";
+  const multiple: boolean = Boolean(block.props.multiple);
+  const options = parseOptions(block.props.options || "[]");
+  const votes = parseVotes(block.props.votes || "{}");
+  const selected: string[] = votes[ui.voterKey] || [];
+  const counts = new Map<string, number>();
+  for (const option of options) counts.set(option.id, 0);
+  let totalVoters = 0;
+  for (const picks of Object.values(votes)) {
+    if (!Array.isArray(picks) || picks.length === 0) continue;
+    totalVoters += 1;
+    for (const id of new Set(picks)) {
+      if (counts.has(id)) counts.set(id, (counts.get(id) || 0) + 1);
+    }
+  }
+  const maxCount = Math.max(0, ...Array.from(counts.values()));
+
+  function beginEdit() {
+    setQuestionDraft(question);
+    setMultipleDraft(multiple);
+    setOptionsDraft(options.map((o) => ({ ...o })));
+    setEditing(true);
+  }
+
+  function saveEdit() {
+    const cleaned = optionsDraft
+      .map((o, i) => ({ id: o.id || newOptionId(), label: o.label.trim() || `选项 ${i + 1}` }))
+      .slice(0, 10);
+    if (cleaned.length < 2) return;
+    editor.updateBlock(block.id, {
+      props: {
+        question: questionDraft.trim() || "未命名投票",
+        multiple: multipleDraft,
+        options: JSON.stringify(cleaned),
+      },
+    });
+    setEditing(false);
+  }
+
+  function toggleVote(optionId: string) {
+    if (!canEdit || editing) return;
+    const current = votes[ui.voterKey] || [];
+    let next: string[];
+    if (multiple) {
+      next = current.includes(optionId) ? current.filter((x) => x !== optionId) : [...current, optionId];
+    } else {
+      next = current.includes(optionId) ? [] : [optionId];
+    }
+    const updated: VoteMap = { ...votes };
+    if (next.length) updated[ui.voterKey] = next;
+    else delete updated[ui.voterKey];
+    editor.updateBlock(block.id, { props: { votes: JSON.stringify(updated) } });
+  }
+
+  return (
+    <div className={`sd-block poll-block ${editing ? "is-editing" : ""}`} contentEditable={false}>
+      <div className="block-topline">
+        <div className="block-type">
+          <span className="block-type-icon poll">
+            <ListChecks size={14} />
+          </span>
+          <span>投票</span>
+          <span className="block-dot">·</span>
+          <span>{multiple ? "多选" : "单选"}</span>
+        </div>
+        {canEdit && !editing && (
+          <button type="button" className="block-edit-btn" onClick={beginEdit}>
+            <Pencil size={13} /> 编辑
+          </button>
+        )}
+      </div>
+
+      {editing ? (
+        <div className="block-form">
+          <label className="block-field">
+            <span>问题</span>
+            <input
+              className="text-input text-input-sm"
+              value={questionDraft}
+              maxLength={120}
+              autoFocus
+              onChange={(e) => setQuestionDraft(e.target.value)}
+            />
+          </label>
+          <div className="block-field-row">
+            <div className="block-field">
+              <span>选择方式</span>
+              <div className="seg-control">
+                <button type="button" className={!multipleDraft ? "active" : ""} onClick={() => setMultipleDraft(false)}>
+                  单选
+                </button>
+                <button type="button" className={multipleDraft ? "active" : ""} onClick={() => setMultipleDraft(true)}>
+                  多选
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="block-field">
+            <span>选项</span>
+            <div className="option-edit-list">
+              {optionsDraft.map((opt, i) => (
+                <div className="option-edit-row" key={opt.id}>
+                  <span className="option-edit-index">{i + 1}</span>
+                  <input
+                    className="text-input text-input-sm"
+                    value={opt.label}
+                    maxLength={80}
+                    placeholder={`选项 ${i + 1}`}
+                    onChange={(e) =>
+                      setOptionsDraft((list) => list.map((o) => (o.id === opt.id ? { ...o, label: e.target.value } : o)))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn ghost danger-icon"
+                    disabled={optionsDraft.length <= 2}
+                    title={optionsDraft.length <= 2 ? "至少保留两个选项" : "删除选项"}
+                    onClick={() => setOptionsDraft((list) => list.filter((o) => o.id !== opt.id))}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="add-row-btn"
+              disabled={optionsDraft.length >= 10}
+              onClick={() => setOptionsDraft((list) => [...list, { id: newOptionId(), label: "" }])}
+            >
+              <Plus size={14} /> 添加选项
+            </button>
+          </div>
+          <div className="block-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={saveEdit}>
+              <Check size={15} /> 保存投票设置
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <h3 className="poll-question">{question}</h3>
+          <div className="poll-options" role={multiple ? "group" : "radiogroup"} aria-label={question}>
+            {options.map((opt) => {
+              const count = counts.get(opt.id) || 0;
+              const pct = totalVoters > 0 ? Math.round((count / totalVoters) * 100) : 0;
+              const chosen = selected.includes(opt.id);
+              const top = count > 0 && count === maxCount;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`poll-option ${chosen ? "chosen" : ""} ${top ? "top" : ""}`}
+                  disabled={!canEdit}
+                  role={multiple ? "checkbox" : "radio"}
+                  aria-checked={chosen}
+                  onClick={() => toggleVote(opt.id)}
+                >
+                  <span className="poll-fill" style={{ width: `${pct}%` }} aria-hidden="true" />
+                  <span className="poll-marker" aria-hidden="true">
+                    {multiple ? (
+                      <span className={`poll-check ${chosen ? "on" : ""}`}>{chosen && <Check size={12} strokeWidth={3} />}</span>
+                    ) : (
+                      <span className={`poll-radio ${chosen ? "on" : ""}`}>
+                        <i />
+                      </span>
+                    )}
+                  </span>
+                  <span className="poll-label">{opt.label}</span>
+                  <span className="poll-count">{count > 0 ? `${count} 票 · ${pct}%` : "0%"}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="poll-foot">
+            <span>
+              <Users size={13} /> 共 {totalVoters} 人参与{multiple ? " · 可多选" : ""}
+            </span>
+            {!canEdit ? (
+              <span className="poll-hint">
+                <Lock size={12} /> 只读模式
+              </span>
+            ) : selected.length === 0 ? (
+              <span className="poll-hint">点击选项即可投票</span>
+            ) : (
+              <span className="poll-hint voted">已投票 · 再点一次可取消</span>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export const PollBlock = createReactBlockSpec(
+  {
+    type: "poll",
+    propSchema: {
+      question: { default: "你更倾向哪个方案？" },
+      options: { default: JSON.stringify(DEFAULT_POLL_OPTIONS) },
+      multiple: { default: false },
+      votes: { default: "{}" },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => <PollView block={block} editor={editor} />,
+    toExternalHTML: ({ block }) => {
+      const options = parseOptions(block.props.options || "[]");
+      const votes = parseVotes(block.props.votes || "{}");
+      const counts = new Map<string, number>(options.map((o) => [o.id, 0]));
+      let totalVoters = 0;
+      for (const picks of Object.values(votes)) {
+        if (!Array.isArray(picks) || picks.length === 0) continue;
+        totalVoters += 1;
+        for (const id of new Set(picks)) {
+          if (counts.has(id)) counts.set(id, (counts.get(id) || 0) + 1);
+        }
+      }
+      return (
+        <div>
+          <h3>{block.props.question || "投票"}</h3>
+          <ul>
+            {options.map((o) => {
+              const c = counts.get(o.id) || 0;
+              const pct = totalVoters > 0 ? Math.round((c / totalVoters) * 100) : 0;
+              return (
+                <li key={o.id}>
+                  {o.label} — {c} 票（{pct}%）
+                </li>
+              );
+            })}
+          </ul>
+          <p>
+            共 {totalVoters} 人参与 · {block.props.multiple ? "多选" : "单选"}
+          </p>
+        </div>
+      );
+    },
+  },
+);
+
+// ───────────────────────────── Chart block ─────────────────────────────
+
+type ChartKind = "bar" | "line" | "pie";
+interface ChartPoint {
+  label: string;
+  value: number;
+}
+
+const DEFAULT_CHART_DATA: ChartPoint[] = [
+  { label: "第一周", value: 28 },
+  { label: "第二周", value: 42 },
+  { label: "第三周", value: 36 },
+  { label: "第四周", value: 58 },
+];
+
+const CHART_KINDS: { kind: ChartKind; label: string; icon: React.ReactNode }[] = [
+  { kind: "bar", label: "柱状图", icon: <BarChart3 size={15} /> },
+  { kind: "line", label: "折线图", icon: <LineChartIcon size={15} /> },
+  { kind: "pie", label: "饼图", icon: <PieChartIcon size={15} /> },
+];
+
+function normalizeKind(v: unknown): ChartKind {
+  return v === "line" || v === "pie" ? v : "bar";
+}
+
+function parseChartData(raw: string): ChartPoint[] {
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return arr
+        .filter((d) => d && typeof d.label === "string" && typeof d.value === "number" && Number.isFinite(d.value))
+        .map((d) => ({ label: d.label, value: d.value }));
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_CHART_DATA;
+}
+
+const FONT_STACK = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+
+function buildChartOption(kind: ChartKind, data: ChartPoint[], dark: boolean): any {
+  const textColor = dark ? "#a7a095" : "#6f6a63";
+  const gridColor = dark ? "rgba(255,255,255,0.08)" : "rgba(47,44,41,0.08)";
+  const palette = ["#d97757", "#5b9b84", "#6b7fd7", "#e0a63b", "#c07b9b", "#4f9bb8", "#8b6fc9", "#c9635a", "#86a66a", "#b08934"];
+  const labels = data.map((d) => d.label);
+  const values = data.map((d) => d.value);
+
+  if (kind === "pie") {
+    return {
+      color: palette,
+      animationDuration: 600,
+      animationEasing: "cubicOut",
+      tooltip: {
+        trigger: "item",
+        backgroundColor: dark ? "#34312d" : "#2f2c29",
+        borderWidth: 0,
+        padding: [8, 12],
+        textStyle: { color: "#fff", fontSize: 12, fontFamily: FONT_STACK },
+        formatter: "{b}：{c}（{d}%）",
+      },
+      legend: {
+        bottom: 0,
+        icon: "circle",
+        itemWidth: 8,
+        itemHeight: 8,
+        itemGap: 18,
+        textStyle: { color: textColor, fontSize: 12, fontFamily: FONT_STACK },
+      },
+      series: [
+        {
+          type: "pie",
+          radius: ["44%", "68%"],
+          center: ["50%", "43%"],
+          avoidLabelOverlap: true,
+          itemStyle: { borderColor: dark ? "#232220" : "#ffffff", borderWidth: 3, borderRadius: 6 },
+          label: { show: false },
+          emphasis: { scale: true, scaleSize: 6, label: { show: false } },
+          labelLine: { show: false },
+          data: data.map((d) => ({ name: d.label, value: Math.max(0, d.value) })),
+        },
+      ],
+    };
+  }
+
+  const axisCommon = {
+    axisLine: { lineStyle: { color: gridColor } },
+    axisTick: { show: false },
+    axisLabel: { color: textColor, fontSize: 12, fontFamily: FONT_STACK, margin: 12 },
+  };
+  return {
+    color: palette,
+    animationDuration: 600,
+    animationEasing: "cubicOut",
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: dark ? "#34312d" : "#2f2c29",
+      borderWidth: 0,
+      padding: [8, 12],
+      textStyle: { color: "#fff", fontSize: 12, fontFamily: FONT_STACK },
+      axisPointer: { type: kind === "bar" ? "shadow" : "line", lineStyle: { color: "#d97757", opacity: 0.45 } },
+    },
+    grid: { left: 6, right: 14, top: 20, bottom: 4, containLabel: true },
+    xAxis: { type: "category", data: labels, ...axisCommon },
+    yAxis: {
+      type: "value",
+      splitLine: { lineStyle: { color: gridColor, type: "dashed" } },
+      axisLabel: { color: textColor, fontSize: 11, fontFamily: FONT_STACK },
+    },
+    series: [
+      kind === "bar"
+        ? {
+            type: "bar",
+            data: values,
+            barMaxWidth: 42,
+            itemStyle: {
+              borderRadius: [7, 7, 0, 0],
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "#e89070" },
+                { offset: 1, color: "#d97757" },
+              ]),
+            },
+            emphasis: { itemStyle: { color: "#c96546" } },
+          }
+        : {
+            type: "line",
+            data: values,
+            smooth: 0.4,
+            symbol: "circle",
+            symbolSize: 8,
+            lineStyle: { width: 3, color: "#d97757" },
+            itemStyle: { color: "#d97757", borderColor: dark ? "#232220" : "#ffffff", borderWidth: 2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "rgba(217,119,87,0.28)" },
+                { offset: 1, color: "rgba(217,119,87,0.01)" },
+              ]),
+            },
+          },
+    ],
+  };
+}
+
+function ChartCanvas({ kind, data, dark }: { kind: ChartKind; data: ChartPoint[]; dark: boolean }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const chartRef = React.useRef<echarts.ECharts | null>(null);
+  const dataKey = JSON.stringify(data);
+
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const chart = echarts.init(el, undefined, { renderer: "canvas" });
+    chartRef.current = chart;
+    const ro = new ResizeObserver(() => chart.resize());
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      chart.dispose();
+      chartRef.current = null;
+    };
+  }, [dark]);
+
+  React.useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.setOption(buildChartOption(kind, JSON.parse(dataKey) as ChartPoint[], dark), true);
+  }, [kind, dataKey, dark]);
+
+  return <div ref={ref} className="chart-canvas" role="img" aria-label={`${kind === "bar" ? "柱状图" : kind === "line" ? "折线图" : "饼图"}：${data.map((d) => `${d.label} ${d.value}`).join("，")}`} />;
+}
+
+function ChartView({ block, editor }: { block: any; editor: any }) {
+  const ui = useEditorUi();
+  const canEdit = ui.canEdit && editor.isEditable !== false;
+  const [editing, setEditing] = React.useState(false);
+  const [titleDraft, setTitleDraft] = React.useState("");
+  const [kindDraft, setKindDraft] = React.useState<ChartKind>("bar");
+  const [dataDraft, setDataDraft] = React.useState<ChartPoint[]>([]);
+
+  const title: string = block.props.title ?? "数据图表";
+  const kind = normalizeKind(block.props.chartType);
+  const data = React.useMemo(() => parseChartData(block.props.data || "[]"), [block.props.data]);
+  const kindLabel = CHART_KINDS.find((k) => k.kind === kind)?.label || "柱状图";
+  const kindIcon = CHART_KINDS.find((k) => k.kind === kind)?.icon;
+
+  function beginEdit() {
+    setTitleDraft(title);
+    setKindDraft(kind);
+    setDataDraft(data.map((d) => ({ ...d })));
+    setEditing(true);
+  }
+
+  function saveEdit() {
+    const cleaned = dataDraft
+      .slice(0, 12)
+      .map((d, i) => ({
+        label: d.label.trim() || `项目 ${i + 1}`,
+        value: Number.isFinite(Number(d.value)) ? (kindDraft === "pie" ? Math.max(0, Number(d.value)) : Number(d.value)) : 0,
+      }))
+      .filter((d) => d.label.length > 0);
+    const finalData = cleaned.length ? cleaned : [{ label: "项目一", value: 0 }];
+    editor.updateBlock(block.id, {
+      props: {
+        title: titleDraft.trim() || "数据图表",
+        chartType: kindDraft,
+        data: JSON.stringify(finalData),
+      },
+    });
+    setEditing(false);
+  }
+
+  return (
+    <div className={`sd-block chart-block ${editing ? "is-editing" : ""}`} contentEditable={false}>
+      <div className="block-topline">
+        <div className="block-type">
+          <span className="block-type-icon chart">
+            <ChartColumnBig size={14} />
+          </span>
+          <span>图表</span>
+          <span className="block-dot">·</span>
+          <span>{kindLabel}</span>
+        </div>
+        {canEdit && !editing && (
+          <button type="button" className="block-edit-btn" onClick={beginEdit}>
+            <Pencil size={13} /> 编辑
+          </button>
+        )}
+      </div>
+
+      {editing ? (
+        <div className="block-form">
+          <label className="block-field">
+            <span>图表标题</span>
+            <input
+              className="text-input text-input-sm"
+              value={titleDraft}
+              maxLength={60}
+              autoFocus
+              placeholder="给图表起个标题"
+              onChange={(e) => setTitleDraft(e.target.value)}
+            />
+          </label>
+          <div className="block-field">
+            <span>图表类型</span>
+            <div className="seg-control seg-wide">
+              {CHART_KINDS.map((k) => (
+                <button key={k.kind} type="button" className={kindDraft === k.kind ? "active" : ""} onClick={() => setKindDraft(k.kind)}>
+                  {k.icon} {k.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="block-field">
+            <span>数据（{kindDraft === "pie" ? "饼图只展示非负数值" : "可填写正负数"}）</span>
+            <div className="chart-data-list">
+              <div className="chart-data-row chart-data-head">
+                <span>标签</span>
+                <span>数值</span>
+                <span />
+              </div>
+              {dataDraft.map((row, i) => (
+                <div className="chart-data-row" key={i}>
+                  <input
+                    className="text-input text-input-sm"
+                    value={row.label}
+                    maxLength={24}
+                    placeholder={`项目 ${i + 1}`}
+                    onChange={(e) => setDataDraft((list) => list.map((d, idx) => (idx === i ? { ...d, label: e.target.value } : d)))}
+                  />
+                  <input
+                    className="text-input text-input-sm"
+                    type="number"
+                    step="any"
+                    value={Number.isFinite(row.value) ? String(row.value) : ""}
+                    onChange={(e) =>
+                      setDataDraft((list) => list.map((d, idx) => (idx === i ? { ...d, value: e.target.value === "" ? NaN : Number(e.target.value) } : d)))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn ghost danger-icon"
+                    disabled={dataDraft.length <= 1}
+                    title={dataDraft.length <= 1 ? "至少保留一行数据" : "删除这行"}
+                    onClick={() => setDataDraft((list) => list.filter((_, idx) => idx !== i))}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="add-row-btn"
+              disabled={dataDraft.length >= 12}
+              onClick={() => setDataDraft((list) => [...list, { label: "", value: 0 }])}
+            >
+              <Plus size={14} /> 添加一行数据
+            </button>
+          </div>
+          <div className="block-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={saveEdit}>
+              <Check size={15} /> 保存图表
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="chart-title-row">
+            <h3 className="chart-title">{title}</h3>
+            <span className="chart-kind-chip">
+              {kindIcon} {kindLabel}
+            </span>
+          </div>
+          {data.length === 0 ? (
+            <div className="chart-empty">还没有数据，点击右上角「编辑」添加。</div>
+          ) : (
+            <ChartCanvas kind={kind} data={data} dark={ui.theme === "dark"} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export const ChartBlock = createReactBlockSpec(
+  {
+    type: "chart",
+    propSchema: {
+      title: { default: "本月进度" },
+      chartType: { default: "bar" },
+      data: { default: JSON.stringify(DEFAULT_CHART_DATA) },
+    },
+    content: "none",
+  },
+  {
+    render: ({ block, editor }) => <ChartView block={block} editor={editor} />,
+    toExternalHTML: ({ block }) => {
+      const kind = normalizeKind(block.props.chartType);
+      const data = parseChartData(block.props.data || "[]");
+      const kindLabel = CHART_KINDS.find((k) => k.kind === kind)?.label || "柱状图";
+      return (
+        <div>
+          <h3>{block.props.title || "数据图表"}</h3>
+          <p>图表类型：{kindLabel}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>标签</th>
+                <th>数值</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((d, i) => (
+                <tr key={i}>
+                  <td>{d.label}</td>
+                  <td>{d.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    },
+  },
+);
+
+// ───────────────────────────── Schema & slash menu ─────────────────────────────
+
+export const docSchema = BlockNoteSchema.create({
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    poll: PollBlock(),
+    chart: ChartBlock(),
+  },
+});
+
+export type DocEditorType = typeof docSchema.BlockNoteEditor;
+
+function appendParagraph(editor: any, insertedId: string) {
+  try {
+    editor.insertBlocks([{ type: "paragraph" }], insertedId, "after");
+  } catch {
+    /* optional trailing paragraph */
+  }
+}
+
+export function getSlashItems(editor: any): DefaultReactSuggestionItem[] {
+  const defaults: DefaultReactSuggestionItem[] = getDefaultReactSlashMenuItems(editor);
+  const custom: DefaultReactSuggestionItem[] = [
+    {
+      title: "投票",
+      subtext: "发起单选或多选投票",
+      aliases: ["poll", "vote", "toupiao", "xuanju", "投票", "单选", "多选", "问卷", "选择"],
+      group: "互动与数据",
+      icon: <ListChecks size={18} />,
+      onItemClick: () => {
+        const inserted = insertOrUpdateBlockForSlashMenu(editor, { type: "poll" });
+        appendParagraph(editor, inserted.id);
+      },
+    },
+    {
+      title: "图表",
+      subtext: "插入柱状图、折线图或饼图",
+      aliases: ["chart", "graph", "tubiao", "图表", "柱状图", "折线图", "饼图", "数据"],
+      group: "互动与数据",
+      icon: <ChartColumnBig size={18} />,
+      onItemClick: () => {
+        const inserted = insertOrUpdateBlockForSlashMenu(editor, { type: "chart" });
+        appendParagraph(editor, inserted.id);
+      },
+    },
+  ];
+  return [...defaults, ...custom];
+}
+
+// Markdown export: BlockNote's built-in exporter does not serialize React custom blocks, so
+// replace poll/chart blocks with standard heading/list blocks for the Markdown pass only.
+function exportText(text: string) {
+  return [{ type: "text", text, styles: {} }];
+}
+
+// Tiny valid data URLs. During export we temporarily substitute internal image URLs with these
+// placeholders: BlockNote's HTML exporter otherwise probes `superdoc-asset://…` in the DOM and
+// the browser logs an ERR_UNKNOWN_URL_SCHEME error. Each placeholder is unique per asset, so an
+// image referenced twice in the exporter's markup (src + data-url) restores correctly.
+export interface ExportImageReplacement {
+  placeholder: string;
+  original: string;
+}
+
+export function prepareExportImages(blocks: any[]): { blocks: any[]; replacements: ExportImageReplacement[] } {
+  const replacements: ExportImageReplacement[] = [];
+  const walk = (list: any[]): any[] =>
+    (list || []).map((block) => {
+      let next = block;
+      if (block?.type === "image" && typeof block.props?.url === "string" && block.props.url.startsWith("superdoc-asset://")) {
+        const index = replacements.length + 1;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${index}" height="1"></svg>`;
+        const placeholder = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        replacements.push({ placeholder, original: block.props.url });
+        next = { ...block, props: { ...block.props, url: placeholder } };
+      }
+      return { ...next, children: walk(block?.children || []) };
+    });
+  return { blocks: walk(blocks), replacements };
+}
+
+export function restoreExportImages(text: string, replacements: ExportImageReplacement[]): string {
+  let out = text;
+  for (const r of replacements) out = out.replaceAll(r.placeholder, r.original);
+  return out;
+}
+
+export function blocksForMarkdownExport(blocks: any[]): any[] {
+  const out: any[] = [];
+  for (const block of blocks || []) {
+    if (block.type === "poll") {
+      const props = block.props || {};
+      const question: string = props.question || "投票";
+      const multiple = Boolean(props.multiple);
+      const options = parseOptions(props.options || "[]");
+      const votes = parseVotes(props.votes || "{}");
+      const counts = new Map<string, number>(options.map((o) => [o.id, 0]));
+      let totalVoters = 0;
+      for (const picks of Object.values(votes)) {
+        if (!Array.isArray(picks) || picks.length === 0) continue;
+        totalVoters += 1;
+        for (const id of new Set(picks)) if (counts.has(id)) counts.set(id, (counts.get(id) || 0) + 1);
+      }
+      out.push({ type: "heading", props: { level: 3 }, content: exportText(question), children: [] });
+      for (const o of options) {
+        const c = counts.get(o.id) || 0;
+        const pct = totalVoters > 0 ? Math.round((c / totalVoters) * 100) : 0;
+        out.push({ type: "bulletListItem", content: exportText(`${o.label} — ${c} 票（${pct}%）`), children: [] });
+      }
+      out.push({ type: "paragraph", content: exportText(`共 ${totalVoters} 人参与 · ${multiple ? "多选" : "单选"}`), children: [] });
+      continue;
+    }
+    if (block.type === "chart") {
+      const props = block.props || {};
+      const title: string = props.title || "数据图表";
+      const kind = normalizeKind(props.chartType);
+      const kindLabel = CHART_KINDS.find((k) => k.kind === kind)?.label || "柱状图";
+      const data = parseChartData(props.data || "[]");
+      out.push({ type: "heading", props: { level: 3 }, content: exportText(title), children: [] });
+      out.push({ type: "paragraph", content: exportText(`图表类型：${kindLabel}`), children: [] });
+      for (const d of data) out.push({ type: "bulletListItem", content: exportText(`${d.label}：${d.value}`), children: [] });
+      continue;
+    }
+    out.push({ ...block, children: blocksForMarkdownExport(block.children || []) });
+  }
+  return out;
+}
+
+export { filterSuggestionItems };

@@ -1,0 +1,8 @@
+[Unit]
+Description=SuperDoc local health check
+After=superdoc.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/superdoc-healthcheck.sh
+Nice=10

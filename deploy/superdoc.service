@@ -1,0 +1,35 @@
+[Unit]
+Description=SuperDoc collaborative documents (qujt.cn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=superdoc
+Group=superdoc
+WorkingDirectory=/opt/superdoc
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--max-old-space-size=384
+EnvironmentFile=/opt/superdoc/.env
+ExecStart=/usr/local/bin/node /opt/superdoc/server-dist/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+MemoryHigh=420M
+MemoryMax=560M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ReadWritePaths=/opt/superdoc/data
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

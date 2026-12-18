@@ -1,0 +1,23 @@
+[Unit]
+Description=SuperDoc daily SQLite backup
+After=superdoc.service
+
+[Service]
+Type=oneshot
+User=superdoc
+Group=superdoc
+WorkingDirectory=/opt/superdoc
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/superdoc/.env
+ExecStart=/usr/local/bin/node /opt/superdoc/server-dist/backup.js
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/opt/superdoc/data
+UMask=0077
+StandardOutput=journal
+StandardError=journal

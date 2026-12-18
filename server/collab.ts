@@ -1,0 +1,233 @@
+import { Server } from "@hocuspocus/server";
+import * as Y from "yjs";
+import { config } from "./config";
+import { db, now, type PageRow, type ShareRole, type Role } from "./db";
+import { findShareByToken, parseCookies, randomId, userFromToken } from "./security";
+import { extractPlainTextFromDoc, extractPlainTextFromState, replaceDocFromState } from "./ytext";
+
+export type VersionReason = "auto" | "manual" | "before_restore";
+
+export function insertVersionRecord(
+  pageId: string,
+  title: string,
+  state: Buffer | Uint8Array,
+  reason: VersionReason,
+  createdBy: string | null,
+): string {
+  const id = randomId();
+  const buf = Buffer.from(state);
+  const t = now();
+  db.transaction(() => {
+    db.prepare(
+      "INSERT INTO page_versions (id, page_id, title, state, reason, created_by, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, pageId, title || "未命名", buf, reason, createdBy, t, buf.length);
+    const old = db
+      .prepare("SELECT id FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?")
+      .all(pageId, config.versionLimit) as { id: string }[];
+    const del = db.prepare("DELETE FROM page_versions WHERE id = ?");
+    for (const row of old) del.run(row.id);
+  })();
+  return id;
+}
+
+function upsertStoredState(pageId: string, state: Buffer, text: string, t: number) {
+  db.prepare(
+    `INSERT INTO yjs_docs (page_id, state, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(page_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`,
+  ).run(pageId, state, t);
+  db.prepare("UPDATE pages SET updated_at = ? WHERE id = ? AND deleted_at IS NULL").run(t, pageId);
+  db.prepare(
+    `INSERT INTO page_search (page_id, text, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(page_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
+  ).run(pageId, text, t);
+}
+
+/** Latest content for a page, preferring the live in-memory Y.Doc over the debounced DB copy. */
+export function getCurrentPageState(pageId: string): Buffer {
+  try {
+    const doc = (collabServer.hocuspocus as any).documents?.get?.(pageId);
+    if (doc) return Buffer.from(Y.encodeStateAsUpdate(doc));
+  } catch {
+    /* fall through to database */
+  }
+  const row = db.prepare("SELECT state FROM yjs_docs WHERE page_id = ?").get(pageId) as { state: Buffer } | undefined;
+  if (row?.state?.length) return Buffer.from(row.state);
+  const empty = new Y.Doc();
+  const buf = Buffer.from(Y.encodeStateAsUpdate(empty));
+  empty.destroy();
+  return buf;
+}
+
+/**
+ * Apply a historical snapshot to the live document (broadcast to all connected clients) or,
+ * if the page is not loaded, persist it directly. Returns whether a live doc was updated.
+ */
+export function applyRestoredState(pageId: string, snapshotState: Uint8Array | Buffer): { live: boolean } {
+  const t = now();
+  let doc: any = null;
+  try {
+    doc = (collabServer.hocuspocus as any).documents?.get?.(pageId) || null;
+  } catch {
+    doc = null;
+  }
+  if (doc) {
+    replaceDocFromState(doc, snapshotState);
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    db.transaction(() => upsertStoredState(pageId, state, extractPlainTextFromDoc(doc), t))();
+    return { live: true };
+  }
+  const state = Buffer.from(snapshotState);
+  db.transaction(() => upsertStoredState(pageId, state, extractPlainTextFromState(state), t))();
+  return { live: false };
+}
+
+export interface CollabContext {
+  kind: "member" | "share";
+  pageId: string;
+  role: Role | ShareRole;
+  name: string;
+  color: string;
+  userId?: string;
+  shareId?: string;
+}
+
+const COLORS = ["#d97757", "#4f8f7b", "#6b7fd7", "#c25d8f", "#b08934", "#3c8fb5"];
+function pickColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+
+function livePage(pageId: string): PageRow | null {
+  const p = db.prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL").get(pageId) as PageRow | undefined;
+  return p ?? null;
+}
+
+function sharePathToken(pathname: string): string | null {
+  const m = /^\/s\/([^/]+)\/collab\/?$/.exec(pathname);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}
+
+export const collabServer = new Server<CollabContext>({
+  port: config.collabPort,
+  address: "127.0.0.1",
+  quiet: true,
+  debounce: 500,
+  maxDebounce: 2000,
+  unloadImmediately: true,
+  async onAuthenticate({ request, documentName, requestHeaders, connectionConfig }) {
+    const url = new URL(request.url, "http://internal.local");
+    const cookies = parseCookies(requestHeaders.get("cookie") ?? undefined);
+    const pathToken = sharePathToken(url.pathname);
+
+    if (pathToken !== null) {
+      // Share rooms trust only the share cookie bound to the token in the URL path.
+      if (cookies.sd_share !== pathToken) throw new Error("Share session missing");
+      const share = findShareByToken(pathToken);
+      if (!share) throw new Error("Share link is inactive");
+      if (documentName !== share.page_id) throw new Error("Document mismatch");
+      if (!livePage(share.page_id)) throw new Error("Page unavailable");
+      connectionConfig.readOnly = share.role === "view";
+      return {
+        kind: "share",
+        pageId: share.page_id,
+        shareId: share.id,
+        role: share.role,
+        name: share.role === "view" ? "只读访客" : "协作访客",
+        color: pickColor(share.id),
+      } satisfies CollabContext;
+    }
+
+    if (url.pathname === "/collab" || url.pathname === "/collab/") {
+      const user = userFromToken(cookies.sd_session);
+      if (!user) throw new Error("Not signed in");
+      if (documentName !== livePage(documentName)?.id) throw new Error("Page unavailable");
+      connectionConfig.readOnly = user.role === "viewer";
+      return {
+        kind: "member",
+        pageId: documentName,
+        userId: user.id,
+        role: user.role,
+        name: user.name,
+        color: pickColor(user.id),
+      } satisfies CollabContext;
+    }
+
+    throw new Error("Unknown collaboration endpoint");
+  },
+  async onLoadDocument({ document, documentName }) {
+    const row = db.prepare("SELECT state FROM yjs_docs WHERE page_id = ?").get(documentName) as
+      | { state: Buffer }
+      | undefined;
+    if (row?.state?.length) {
+      Y.applyUpdate(document, new Uint8Array(row.state));
+    }
+    return document;
+  },
+  async onStoreDocument({ document, documentName, clientsCount, lastContext }) {
+    // Never resurrect a page that was deleted while its document was still loaded.
+    const page = livePage(documentName);
+    if (!page) return;
+    const state = Buffer.from(Y.encodeStateAsUpdate(document));
+    const t = now();
+    // Keep the full-text index warm for the command palette / search API.
+    const text = extractPlainTextFromDoc(document);
+    db.transaction(() => upsertStoredState(documentName, state, text, t))();
+    // History snapshots: first edit, every N minutes of active editing, and whenever the last
+    // collaborator leaves (clientsCount === 0). Identical consecutive states are skipped.
+    try {
+      const latest = db
+        .prepare("SELECT state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+        .get(documentName) as { state: Buffer; created_at: number } | undefined;
+      const same = latest ? Buffer.compare(Buffer.from(latest.state), state) === 0 : false;
+      const due =
+        !latest ||
+        config.versionIntervalMs === 0 ||
+        clientsCount === 0 ||
+        t - latest.created_at >= config.versionIntervalMs;
+      if (!same && due) {
+        const createdBy = (lastContext as any)?.userId ?? null;
+        insertVersionRecord(documentName, page.title, state, "auto", createdBy);
+      }
+    } catch (e) {
+      console.error("snapshot failed", e);
+    }
+  },
+});
+
+let started = false;
+
+export async function startCollab(): Promise<void> {
+  if (started) return;
+  started = true;
+  await collabServer.listen(config.collabPort);
+}
+
+export async function stopCollab(): Promise<void> {
+  if (!started) return;
+  started = false;
+  await collabServer.destroy();
+}
+
+/** Close every live socket on a page (share revoked/rotated, page deleted, role changed). */
+export function disconnectPage(pageId: string): void {
+  try {
+    collabServer.hocuspocus.closeConnections(pageId);
+  } catch {
+    /* not started or nothing to close */
+  }
+}
+
+/** Close every live document connection (used when a member's role or password changes). */
+export function disconnectAll(): void {
+  try {
+    collabServer.hocuspocus.closeConnections();
+  } catch {
+    /* not started or nothing to close */
+  }
+}

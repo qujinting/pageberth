@@ -1,0 +1,39 @@
+export type Role = "owner" | "editor" | "viewer";
+export type ShareRole = "view" | "edit";
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  createdAt: number;
+}
+
+export interface PageMeta {
+  id: string;
+  title: string;
+  parentId: string | null;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ShareLink {
+  id: string;
+  role: ShareRole;
+  url: string;
+  createdAt: number;
+}
+
+export interface SharesState {
+  view: ShareLink | null;
+  edit: ShareLink | null;
+}
+
+export interface PresenceUser {
+  clientId: number;
+  id?: string;
+  name: string;
+  color: string;
+  isSelf?: boolean;
+}

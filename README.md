@@ -1,0 +1,141 @@
+# SuperDoc
+
+一个类似 Notion、面向 2–3 人小团队的纯网页端多人协同文档（v2），已部署在 **https://qujt.cn**。
+
+## 已实现功能
+
+- **成员与权限**：无公开注册；首次访问 `/setup` 创建管理员（owner）。管理员可添加/移除成员、调整角色（管理员 / 编辑者 / 只读成员）、重置密码。
+- **页面管理**：新建、重命名、删除页面，侧边栏拖拽或菜单上移/下移排序；支持深色模式与移动端布局。
+- **块编辑器（BlockNote 0.58）**：标题、段落、列表、待办、引用、代码块、表格、分隔线等；输入 `/` 唤起中文斜杠菜单。
+- **图片块**：点击图片项后上传 PNG / JPEG / WebP / GIF（≤ 10 MB）。文档内只保存 `assetId` 引用（`superdoc-asset://<id>`），按访问上下文解析为内部或分享图片地址。生产环境上传至阿里云 OSS 私有桶，读取时经鉴权后 302 到 5 分钟有效的预签名 HTTPS 地址。
+- **自定义块**：
+  - **投票**：页内单选/多选投票，可编辑问题、选项与选择方式，实时统计票数与百分比；只有可编辑角色可投票，只读访客看到禁用态与实时结果。
+  - **图表**：ECharts 柱状图、折线图、饼图；可编辑标题、类型与数据行（最多 12 行），随文档实时同步。
+- **实时协同**：Yjs + Hocuspocus v4，每页一个 Y.Doc；多人光标、在线头像与连接状态；刷新/重新打开后内容恢复。
+- **分享**：每个页面可由管理员开启 **只读** 或 **可编辑** 分享链接（`/s/<token>`），免登录访问；仅可访问该页内容及该页引用/上传的图片；随时停用或轮换，活跃访客连接立即断开并显示「分享已失效」。访客的投票与上传会实时同步回工作区。
+
+## v2 日常使用能力
+
+- **多级页面树**：最多 5 级嵌套（根为第 1 级）。侧边栏可折叠、拖拽到目标页面前/后/作为子页面，或通过菜单「移动到…」调整层级；页面顶部提供完整面包屑与子页面栏，可直接新建子页面。服务端禁止循环父子关系与超深移动。
+- **回收站**：删除页面会把整棵子树移入回收站，默认保留 30 天（`TRASH_RETENTION_DAYS`，0 为不自动清理）；可一键恢复整组页面，若原父页面已删除则自动回到顶层。只有 owner 可彻底删除单组或清空回收站，彻底删除会同时清理页面引用的孤儿图片与对象存储文件。
+- **全局搜索与命令面板**：按页面标题和正文全文搜索，支持多个关键词空格分隔的 AND 匹配、特殊字符安全转义、命中高亮与页面路径展示。按 `Ctrl/Cmd + K` 或点击侧边栏/首页/页面顶栏的搜索入口打开；支持 `↑` `↓` 选择、`Enter` 打开、`Esc` 关闭；空查询时显示最近编辑页面与快捷操作（新建页面、回收站、owner 的完整备份）。正文索引由服务端在协作者保存时自动维护，启动时回填历史文档。
+- **页面导出**：页面顶栏「导出」菜单支持：
+  - **Markdown（.md）**：保留标题、列表、表格、图片以及投票选项/票数、图表标题与数据行；
+  - **独立网页（.html）**：带完整排版的单文件，可直接打开、分享或打印；
+  - **JSON（.json）**：保留完整 BlockNote 块结构、投票与图表原始属性，图片指向应用内地址。
+  Markdown 与 HTML 导出会把图片以 data URL 内嵌到文件中，离线也能正常查看。
+- **历史版本**：编辑时自动保存版本快照（首次编辑、每隔 5 分钟、最后一位协作者离开页面时；连续相同内容不重复保存），也可在历史版本面板中「保存当前快照」。每页默认保留最近 50 个版本。选择任意版本可只读预览，并一键恢复标题与内容；恢复前会自动生成「恢复前备份」，因此恢复操作本身也可撤销。恢复会实时广播给所有在线协作者并立即持久化。viewer 只读成员不显示也不能访问历史版本。
+- **一键完整备份**：owner 在侧边栏点击「下载完整备份」，或在命令面板执行同名操作，即可通过 `/api/backup` 生成并下载 WAL 一致的 SQLite 单文件备份；服务器同时在 `data/backups` 保留最近 12 份手动/接口备份。备份包含成员、页面、历史版本、Yjs 文档、索引、分享与资产元数据；图片二进制位于 OSS 私有桶，需结合对象存储另行备份（对象键在数据库 `assets.object_key` 中）。
+
+## 技术栈
+
+- 前端：React 19、TypeScript、Vite 7、BlockNote 0.58（Mantine 9 皮肤）、ECharts 6、lucide-react、react-router-dom 7
+- 服务端：Node.js 22、Fastify 5、`@fastify/multipart`、`@fastify/static`、Hocuspocus 4、Yjs、better-sqlite3（WAL）、ali-oss 6
+- 生产：宿主机 Nginx + 现有 Certbot 证书、systemd（专用 `superdoc` 用户，内存上限 560M）、阿里云 OSS（`example-oss-bucket`，`cn-qingdao`）
+
+## 目录结构
+
+```
+server/                 TypeScript 服务端（config / db / security / storage / collab / ytext / index / backup-cli）
+src/                    React 前端
+  editor/               BlockNote 封装、投票块、图表块、导出辅助
+  pages/                落地页、登录/初始化、工作区、页面、分享页
+  components/           侧边栏、成员/分享/回收站/历史版本/命令面板、通用 UI
+  exporters.ts          Markdown / HTML / JSON 导出、整站备份下载
+deploy/                 生产部署配置（运行时 package.json、systemd unit/timer、健康检查脚本、一键发布脚本、Nginx vhost）
+docs/技术选型.md         选型与设计记录（文首有最终实现差异说明）
+```
+
+## 本地开发
+
+```powershell
+pnpm install
+pnpm dev            # 同时启动 Fastify (3100) 与 Vite (5173)
+```
+
+或构建后由 Fastify 单进程提供页面：
+
+```powershell
+pnpm build:all      # tsc + vite build + esbuild 服务端（index.js 与 backup.js）到 server-dist/
+$env:NODE_ENV='development'; $env:PUBLIC_ORIGIN='http://localhost:3100'; node server-dist/index.js
+```
+
+首次打开 `http://localhost:3100/setup` 创建管理员。默认使用本地磁盘存储图片（`data/uploads`）；设置 `STORAGE_DRIVER=oss` 并配置 `.env` 中的 OSS 参数即可切换到对象存储。环境变量见 [.env.example](.env.example)。
+
+## 生产部署
+
+| 项目 | 路径 / 值 |
+|---|---|
+| 访问地址 | https://qujt.cn （首次使用访问 https://qujt.cn/setup 创建管理员） |
+| 应用目录 | `/opt/superdoc`（`dist/`、`server-dist/`、`node_modules/`） |
+| 运行配置 | `/opt/superdoc/.env`（root:root 600，由 systemd 读取） |
+| 数据目录 | `/opt/superdoc/data`（`superdoc:superdoc` 750，SQLite `superdoc.db`） |
+| systemd | `/etc/systemd/system/superdoc.service`，服务名 `superdoc` |
+| Nginx | `/etc/nginx/sites-available/superdoc` → `sites-enabled/superdoc` |
+| 原博客配置备份 | `/opt/superdoc-backup/example-blog.before-superdoc.bak`（`sites-available/example-blog` 仍保留） |
+| 应用监听 | `127.0.0.1:3100`（Fastify）与 `127.0.0.1:3101`（Hocuspocus） |
+
+### 一键发布
+
+在项目根目录执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\deploy.ps1              # 构建、上传、替换、启动并做健康检查
+powershell -ExecutionPolicy Bypass -File deploy\deploy.ps1 -InstallDeps # 运行时依赖有变化时额外在服务器安装生产依赖
+```
+
+脚本默认连接 `admin@203.0.113.10`，使用 `~\.ssh\pageberth_deploy_ed25519`（可用 `-Server`、`-KeyPath` 覆盖）。发布前会把服务器当前 `dist/`、`server-dist/`、`package.json` 打包保存到 `/opt/superdoc-backup/release-<时间>.tgz`；替换后若 `/api/health` 在 10 秒内未返回 `ok:true`，会自动恢复上一版并重启。`.env` 与 `data/` 不进入发布包，不会被覆盖。
+
+手动发布步骤（本地构建后上传，不在服务器上跑 Vite/TS 编译）：
+
+1. 本地 `pnpm build:all`。
+2. 打包 `dist/`、`server-dist/`（含 `index.js` 与 `backup.js`）与 `deploy/package.json` 为 `package.json`。
+3. 如运行时依赖变化，在 `/opt/superdoc` 执行 `sudo env npm_config_cache=/tmp/superdoc-npm-cache npm install --omit=dev --no-audit --no-fund --registry=https://registry.npmmirror.com`。
+4. 替换 `/opt/superdoc/dist`、`/opt/superdoc/server-dist`，保持 root 只读、`/opt/superdoc/data` 归 `superdoc`；执行 `sudo systemctl restart superdoc`。
+5. 配置参考 [deploy/superdoc.service](deploy/superdoc.service)、[deploy/superdoc-backup.service](deploy/superdoc-backup.service)、[deploy/superdoc-healthcheck.service](deploy/superdoc-healthcheck.service) 与 [deploy/superdoc.nginx.conf](deploy/superdoc.nginx.conf)；修改 Nginx 后执行 `sudo nginx -t && sudo systemctl reload nginx`。
+
+> 说明：`superdoc.service` 的 `RestrictAddressFamilies` 必须包含 `AF_NETLINK`，否则 `ali-oss` 依赖的 `address` 在加载时调用 `os.networkInterfaces()` 会失败。systemd `EnvironmentFile` 的变量对进程可见，进程用户无需直接读取 `.env`。
+
+常用运维命令：
+
+```bash
+sudo systemctl status superdoc
+sudo journalctl -u superdoc -n 80 --no-pager
+sudo systemctl restart superdoc
+curl -sS https://qujt.cn/api/health
+systemctl list-timers 'superdoc-*'
+sudo journalctl -u superdoc-backup -n 30 --no-pager
+sudo certbot renew --dry-run --cert-name qujt.cn --no-random-sleep-on-renew
+```
+
+### 自动备份、健康检查与恢复
+
+- **每日自动备份**：`superdoc-backup.timer` 每天 03:30（`Persistent=true`，错过会补跑）触发 `superdoc-backup.service`，以 `superdoc` 用户运行 `server-dist/backup.js`，用 SQLite Online Backup API 生成 WAL 一致的 `data/backups/superdoc-auto-YYYYMMDD-HHmmss.sqlite`，随后执行 `PRAGMA integrity_check`，校验失败会删除坏文件并以非零退出。默认保留最近 14 份自动备份（`BACKUP_KEEP`）。安装/更新 timer：
+
+  ```bash
+  sudo install -m 644 deploy/superdoc-backup.service deploy/superdoc-backup.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now superdoc-backup.timer
+  sudo systemctl start superdoc-backup.service
+  sudo journalctl -u superdoc-backup -n 20 --no-pager
+  ```
+
+- **健康检查自愈**：`superdoc-healthcheck.timer` 每 2 分钟运行 `deploy/healthcheck.sh`（安装到 `/usr/local/bin/superdoc-healthcheck.sh`，root 拥有、755）。本地 `/api/health` 连续两次失败后重启 `superdoc` 并等待恢复，事件写入 syslog（`journalctl -t superdoc-healthcheck`）。手动验证：`sudo systemctl start superdoc-healthcheck.service && sudo journalctl -u superdoc-healthcheck -n 10 --no-pager`。
+- **手动/API 备份**：页面侧边栏 owner「下载完整备份」或命令面板同名动作会调用 `GET /api/backup`，服务器把快照存到 `data/backups/superdoc-backup-*.sqlite`（保留最近 12 份）并作为下载返回。也可在服务器执行 `sudo systemctl start superdoc-backup.service` 立即生成一份自动命名备份。
+- **恢复数据库**：先停服务 `sudo systemctl stop superdoc`；把选定的 `.sqlite` 备份复制为 `/opt/superdoc/data/superdoc.db`，并移除旧的 `superdoc.db-wal`、`superdoc.db-shm`；保持 `superdoc:superdoc 640`（或目录默认权限）；`sudo systemctl start superdoc`；确认 `/api/health` 与登录数据。恢复后 OSS 图片仍按数据库中 `assets.object_key` 读取，因此 OSS 对象本身不要清理。
+
+### 数据位置与恢复注意
+
+- 结构化数据与 Yjs 快照都在 `/opt/superdoc/data/superdoc.db`（WAL 模式）。建议用 `sqlite3 .backup` 或停服后复制 `superdoc.db*`；不要只复制主文件而漏掉 `-wal`。
+- 图片对象在 OSS 桶 `example-oss-bucket` 的 `assets/` 前缀下；数据库 `assets.object_key` 记录对应关系。生产 RAM 用户仅授予 `PutObject / GetObject / DeleteObject`，未授予列举权限。
+
+## 验证记录
+
+- 本地 API 冒烟：57/57 通过（初始化、登录、成员角色、页面 CRUD 与排序、图片魔法字节校验、分享生命周期与越权访问）。
+- 本地浏览器端到端：管理员创建成员 → 只读成员被阻止编辑 → 编辑者双向实时协同 → 投票/三种图表/图片上传与刷新恢复 → 只读分享与可编辑访客（投票、上传、双向同步）→ 停用/轮换后访客立即收到「分享已失效」，新链接可用。
+- 深色模式与 390px 移动端：无横向溢出。
+- 生产验收（https://qujt.cn）：完成初始化、WSS 协同、OSS 上传回显、刷新后持久化、同源只读分享；测试数据随后已清空，当前为待初始化的全新状态。
+- **v2 回归**：
+  - 后端专项 `v2-api.mjs`：49/49 通过——多级移动/循环拦截/深度上限、viewer/editor/owner 各接口权限、回收站子树删除/恢复/父页已删回顶层/彻底删除级联与本地资产文件清理、搜索特殊字符与多词匹配、历史版本创建/恢复及恢复前备份、整站 SQLite 备份下载与文件头校验。
+  - 浏览器端到端：命令面板（Ctrl+K、最近页面、正文与标题搜索、高亮、↑↓/Enter/Esc、多词 AND、`%` 转义、移动端 390px 无横向溢出）；三种页面导出文件内容校验（Markdown 保留投票选项/票数与图表数据；HTML 离线可显示内嵌图片；JSON 块结构完整）；历史版本自动快照/手动快照/旧版预览/恢复实时收敛到在线编辑器/刷新持久化/用恢复前备份撤销恢复；回收站 UI 恢复与彻底删除。
+  - 生产 v2 验收（2026-12-17，https://qujt.cn）：从全新状态完成初始化 → 实时协同写入与 OSS 图片上传 → Ctrl+K 正文搜索命中并高亮 → Markdown/HTML 导出均将 OSS 图片内嵌为 data URL（约 152 KB / 308 KB）且浏览器控制台无报错 → 自动历史快照预览正常 → owner 一键下载 SQLite 备份并通过 `integrity_check`。验收后已清空生产数据库、备份中的测试数据并删除测试 OSS 对象，`/api/auth/status` 恢复 `needsSetup:true`。`superdoc-backup.timer` 与 `superdoc-healthcheck.timer` 均已启用并试跑成功；空库基线自动备份为单文件（无残留 `-shm`/`-wal`），`integrity=ok`、`pages=0 users=0 versions=0`。

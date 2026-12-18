@@ -74,11 +74,27 @@ export function applyRestoredState(pageId: string, snapshotState: Uint8Array | B
     replaceDocFromState(doc, snapshotState);
     const state = Buffer.from(Y.encodeStateAsUpdate(doc));
     db.transaction(() => upsertStoredState(pageId, state, extractPlainTextFromDoc(doc), t))();
+    // The restore is already committed to SQLite here; tell connected clients it is persisted.
+    try {
+      doc.broadcastStateless?.(JSON.stringify({ type: "superdoc:stored", pageId, updatedAt: t }));
+    } catch {
+      /* best-effort notification */
+    }
     return { live: true };
   }
   const state = Buffer.from(snapshotState);
   db.transaction(() => upsertStoredState(pageId, state, extractPlainTextFromState(state), t))();
   return { live: false };
+}
+
+/** Broadcast a small JSON metadata message to everyone currently connected to a page. */
+export function broadcastToPage(pageId: string, message: Record<string, unknown>): void {
+  try {
+    const doc = (collabServer.hocuspocus as any).documents?.get?.(pageId);
+    doc?.broadcastStateless?.(JSON.stringify(message));
+  } catch {
+    /* not started or no live document */
+  }
 }
 
 export interface CollabContext {
@@ -196,6 +212,13 @@ export const collabServer = new Server<CollabContext>({
       }
     } catch (e) {
       console.error("snapshot failed", e);
+    }
+    // Authoritative persistence receipt: only after SQLite has committed do connected clients
+    // switch from "正在保存…" to "已保存", using the server timestamp for "最后更新".
+    try {
+      document.broadcastStateless(JSON.stringify({ type: "superdoc:stored", pageId: documentName, updatedAt: t }));
+    } catch (e) {
+      console.error("store receipt broadcast failed", e);
     }
   },
 });

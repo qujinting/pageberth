@@ -18,16 +18,36 @@ export function initialOf(name: string): string {
   return Array.from(source)[0].toUpperCase();
 }
 
-export function formatRelative(ts: number): string {
-  const diff = Date.now() - ts;
+export function formatRelative(ts: number, now = Date.now()): string {
+  const diff = Math.max(0, now - ts);
   if (diff < 45_000) return "刚刚";
   if (diff < 3_600_000) return `${Math.max(1, Math.floor(diff / 60_000))} 分钟前`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
   if (diff < 172_800_000) return "昨天";
   if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
   const d = new Date(ts);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return sameYear ? `${d.getMonth() + 1} 月 ${d.getDate()} 日` : `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
+
+/** Re-rendering clock for live relative timestamps ("刚刚 / N 分钟前 / N 小时前"). */
+export function useNow(intervalMs = 15_000): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const id = window.setInterval(tick, intervalMs);
+    const onVisible = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+    };
+  }, [intervalMs]);
+  return now;
 }
 
 export const ROLE_LABEL: Record<string, string> = {

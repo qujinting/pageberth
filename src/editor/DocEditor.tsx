@@ -38,6 +38,14 @@ export interface DocEditorProps {
   onStatus?: (status: CollabStatus) => void;
   onAuthError?: (reason: string) => void;
   onError?: (message: string) => void;
+  /** Fired when the local user changes document content (remote sync updates are excluded). */
+  onLocalChange?: () => void;
+  /** Fired when an update from another collaborator has been applied to this document. */
+  onRemoteChange?: () => void;
+  /** Fired after the collaboration server has committed the document to SQLite. */
+  onStored?: (updatedAt: number) => void;
+  /** Fired when another collaborator renames the current page. */
+  onRemotePage?: (meta: { title: string; updatedAt: number }) => void;
   apiRef?: React.MutableRefObject<DocEditorApi | null>;
 }
 
@@ -175,11 +183,27 @@ const bnTheme = {
   },
 };
 
-export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPresence, onStatus, onAuthError, onError, apiRef }: DocEditorProps) {
+export function DocEditor({
+  pageId,
+  mode,
+  shareToken,
+  role,
+  user,
+  theme,
+  onPresence,
+  onStatus,
+  onAuthError,
+  onError,
+  onLocalChange,
+  onRemoteChange,
+  onStored,
+  onRemotePage,
+  apiRef,
+}: DocEditorProps) {
   const canEdit = role === "owner" || role === "editor" || role === "edit";
   const voterKey = `${mode === "member" ? "u" : "g"}:${user.id}`;
-  const cb = React.useRef({ onPresence, onStatus, onAuthError, onError });
-  cb.current = { onPresence, onStatus, onAuthError, onError };
+  const cb = React.useRef({ onPresence, onStatus, onAuthError, onError, onLocalChange, onRemoteChange, onStored, onRemotePage });
+  cb.current = { onPresence, onStatus, onAuthError, onError, onLocalChange, onRemoteChange, onStored, onRemotePage };
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const identity = React.useRef<{ id: string; name: string; color: string; device?: string }>({
     id: user.id,
@@ -269,6 +293,18 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
         }, 120);
       },
       onAwarenessChange: schedulePresence,
+      onStateless: ({ payload }) => {
+        try {
+          const msg = JSON.parse(payload);
+          if (msg?.type === "superdoc:stored" && Number.isFinite(msg.updatedAt)) {
+            cb.current.onStored?.(msg.updatedAt);
+          } else if (msg?.type === "superdoc:page" && typeof msg.title === "string" && Number.isFinite(msg.updatedAt)) {
+            cb.current.onRemotePage?.({ title: msg.title, updatedAt: msg.updatedAt });
+          }
+        } catch {
+          /* ignore non-JSON / unrelated stateless messages */
+        }
+      },
     });
     return {
       ydoc,
@@ -346,8 +382,26 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
   editor.isEditable = canEdit;
 
   React.useEffect(() => {
+    if (!editor) return;
+    // Remote Yjs sync is applied as editor updates too; exclude it so merely opening a page
+    // never looks like a fresh edit. Only local typing/block changes drive the save indicator.
+    const unsubscribe = editor.onChange?.(() => cb.current.onLocalChange?.(), false);
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [editor]);
+
+  React.useEffect(() => {
     // Parent state updates must happen after commit, not while DocEditor renders
     // (provider construction / initial awareness emission previously ran in useMemo).
+    // Remote edits arrive as Y.Doc updates whose origin is the Hocuspocus provider. Ignore the
+    // initial handshake / reconnect catch-up (provider not synced yet) so opening an old page
+    // never looks like somebody just edited it.
+    const onRemoteYUpdate = (_update: Uint8Array, origin: unknown) => {
+      if (origin !== collab.provider || !collab.provider.synced) return;
+      cb.current.onRemoteChange?.();
+    };
+    collab.ydoc.on("update", onRemoteYUpdate);
     collab.provider.setAwarenessField("user", {
       id: identity.current.id,
       name: identity.current.name,
@@ -357,6 +411,7 @@ export function DocEditor({ pageId, mode, shareToken, role, user, theme, onPrese
     cb.current.onStatus?.("connecting");
     collab.schedulePresence();
     return () => {
+      collab.ydoc.off("update", onRemoteYUpdate);
       collab.cancelPresence();
       collab.provider.destroy();
       collab.ydoc.destroy();

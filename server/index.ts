@@ -28,6 +28,7 @@ import {
 import { deleteObject, newAssetKey, putObject, readLocalObject, readObject, signedObjectUrl, sniffImage } from "./storage";
 import {
   applyRestoredState,
+  broadcastToPage,
   disconnectAll,
   disconnectPage,
   getCurrentPageState,
@@ -751,7 +752,9 @@ app.patch("/api/pages/:id", async (req) => {
   }
   if (b.title !== undefined) {
     const title = cleanText(b.title, 200) || "未命名";
-    db.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ?").run(title, now(), id);
+    const updatedAt = now();
+    db.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ?").run(title, updatedAt, id);
+    broadcastToPage(id, { type: "superdoc:page", pageId: id, title, updatedAt });
   }
   return { page: pageDto(livePage(id)) };
 });
@@ -866,6 +869,10 @@ app.post("/api/pages/:id/versions", async (req, reply) => {
   const user = requireCanEdit(req);
   const pageId = String((req.params as any).id);
   const page = livePage(pageId);
+  // Frontend enforces a 3s cooldown on Ctrl/Cmd+S; keep a server-side guard for direct API bursts.
+  if (!rateLimit(`manual-version:${user.id}:${pageId}`, 1, 2500)) {
+    throw new HttpError(429, "TOO_MANY_SAVES", "保存过于频繁，请稍后再试");
+  }
   const state = getCurrentPageState(pageId);
   const latest = db
     .prepare("SELECT id, state, reason FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
@@ -893,7 +900,14 @@ app.post("/api/pages/:id/versions/:versionId/restore", async (req) => {
   const t = now();
   db.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ?").run(restoredTitle, t, pageId);
   const applied = applyRestoredState(pageId, new Uint8Array(row.state));
-  return { ok: true, page: pageDto(livePage(pageId)), live: applied.live, restoredFrom: row.id };
+  const restoredPage = pageDto(livePage(pageId));
+  broadcastToPage(pageId, {
+    type: "superdoc:page",
+    pageId,
+    title: restoredPage.title,
+    updatedAt: restoredPage.updatedAt,
+  });
+  return { ok: true, page: restoredPage, live: applied.live, restoredFrom: row.id };
 });
 
 // ───────────────────────── one-click site backup (v2, owner only) ─────────────────────────

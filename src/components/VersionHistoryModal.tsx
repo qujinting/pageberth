@@ -2,6 +2,7 @@ import * as React from "react";
 import * as Y from "yjs";
 import { Bookmark, Clock3, History, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { manualSaveCooldownRemaining, noteManualSaveAttempt } from "../manualSave";
 import { useToast } from "../toast";
 import type { PageMeta } from "../types";
 import { ConfirmDialog, Modal, Spinner } from "./ui";
@@ -380,8 +381,14 @@ export function VersionHistoryModal({
     };
   }, [open, selectedId, pageId, toast]);
 
-  async function saveSnapshot() {
+  const saveSnapshot = React.useCallback(async () => {
     if (snapshotBusy) return;
+    const remaining = manualSaveCooldownRemaining(pageId);
+    if (remaining > 0) {
+      toast.info(`保存过于频繁，请 ${Math.max(1, Math.ceil(remaining / 1000))} 秒后再试`);
+      return;
+    }
+    noteManualSaveAttempt(pageId);
     setSnapshotBusy(true);
     try {
       const data = await api<{ version: VersionMeta; created: boolean }>(`/api/pages/${encodeURIComponent(pageId)}/versions`, {
@@ -394,7 +401,21 @@ export function VersionHistoryModal({
     } finally {
       setSnapshotBusy(false);
     }
-  }
+  }, [snapshotBusy, pageId, loadList, toast]);
+
+  // Ctrl/Cmd+S while the panel is open saves through the panel so the new snapshot is listed.
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key.toLowerCase() !== "s" && e.code !== "KeyS") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      void saveSnapshot();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, saveSnapshot]);
 
   async function restore() {
     if (!detail || restoring) return;

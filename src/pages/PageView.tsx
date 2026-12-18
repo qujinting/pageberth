@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CloudOff,
   Download,
   FileCode,
   FileText,
@@ -27,12 +28,14 @@ import { Avatar, Spinner } from "../components/ui";
 import { VersionHistoryModal } from "../components/VersionHistoryModal";
 import { DocEditor, type CollabStatus, type DocEditorApi } from "../editor/DocEditor";
 import { buildHtmlExport, buildJsonExport, buildMarkdownExport, downloadText, safeBaseName } from "../exporters";
+import { manualSaveCooldownRemaining, noteManualSaveAttempt } from "../manualSave";
 import { useToast } from "../toast";
 import type { PageMeta, PresenceUser } from "../types";
-import { colorFor, formatRelative } from "../utils";
+import { colorFor, formatRelative, useNow } from "../utils";
 import { useWorkspace } from "../workspace-context";
 
-type SaveState = "saved" | "saving" | "error";
+type SaveState = "saved" | "saving" | "error" | "offline";
+type SectionSaveState = "saved" | "saving" | "error";
 
 const STATUS_LABEL: Record<CollabStatus, string> = {
   synced: "实时协同中",
@@ -41,6 +44,16 @@ const STATUS_LABEL: Record<CollabStatus, string> = {
   error: "连接已断开",
 };
 
+const TITLE_SAVE_DEBOUNCE_MS = 600;
+const BODY_STORE_ACK_TIMEOUT_MS = 12_000;
+
+function formatExactTime(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 export default function PageView() {
   const { pageId = "" } = useParams();
   const ws = useWorkspace();
@@ -48,27 +61,49 @@ export default function PageView() {
   const navigate = useNavigate();
   const location = useLocation() as { state?: { isNew?: boolean } };
   const { refresh: refreshAuth, logout } = useAuth();
+  const now = useNow();
 
   const [page, setPage] = React.useState<PageMeta | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState("");
-  const [saveState, setSaveState] = React.useState<SaveState>("saved");
+  const [titleSaveState, setTitleSaveState] = React.useState<SectionSaveState>("saved");
+  const [bodySaveState, setBodySaveState] = React.useState<SectionSaveState>("saved");
   const [shareOpen, setShareOpen] = React.useState(false);
   const [presence, setPresence] = React.useState<PresenceUser[]>([]);
   const [collabStatus, setCollabStatus] = React.useState<CollabStatus>("connecting");
   const [collabError, setCollabError] = React.useState<string | null>(null);
   const [exportOpen, setExportOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [isOnline, setIsOnline] = React.useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  const [connectionInterrupted, setConnectionInterrupted] = React.useState(false);
 
   const editorApiRef = React.useRef<DocEditorApi | null>(null);
   const exportWrapRef = React.useRef<HTMLDivElement>(null);
   const titleRef = React.useRef<HTMLTextAreaElement>(null);
   const timerRef = React.useRef<number | null>(null);
+  const titleSeqRef = React.useRef(0);
+  const updatedAtRef = React.useRef(0);
   const savedRef = React.useRef("");
   const pendingRef = React.useRef<string | null>(null);
+  const manualSaveInFlightRef = React.useRef(false);
+  const historyOpenRef = React.useRef(false);
+  historyOpenRef.current = historyOpen;
   const pageIdRef = React.useRef(pageId);
   pageIdRef.current = pageId;
+
+  // Aggregate title HTTP saves and body Yjs persistence independently:
+  // - an error in either channel stays visible until that channel succeeds;
+  // - pending body edits during a dropped collaboration socket show "等待同步…" rather than
+  //   claiming they are saved (they are only queued in the local Y.Doc until reconnected).
+  const saveState: SaveState =
+    titleSaveState === "error" || bodySaveState === "error"
+      ? "error"
+      : bodySaveState === "saving" && (collabStatus !== "synced" || !isOnline)
+        ? "offline"
+        : titleSaveState === "saving" || bodySaveState === "saving"
+          ? "saving"
+          : "saved";
 
   const patchPage = ws.patchPage;
 
@@ -93,7 +128,10 @@ export default function PageView() {
     setLoading(true);
     setLoadError(null);
     setPage(null);
-    setSaveState("saved");
+    setTitleSaveState("saved");
+    setBodySaveState("saved");
+    updatedAtRef.current = 0;
+    titleSeqRef.current += 1;
     setPresence([]);
     setCollabStatus("connecting");
     setCollabError(null);
@@ -110,6 +148,7 @@ export default function PageView() {
         setTitle(data.page.title);
         savedRef.current = data.page.title;
         pendingRef.current = null;
+        updatedAtRef.current = data.page.updatedAt;
         setLoading(false);
         patchPage(data.page.id, data.page);
         if (location.state?.isNew) {
@@ -131,6 +170,7 @@ export default function PageView() {
 
     return () => {
       cancelled = true;
+      titleSeqRef.current += 1;
       if (timerRef.current) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -170,30 +210,48 @@ export default function PageView() {
   }, [title, loading]);
 
   const commitTitle = React.useCallback(
-    async (value: string) => {
+    async (value: string): Promise<boolean> => {
       const clean = value.trim() || "未命名";
-      if (clean === savedRef.current) {
-        pendingRef.current = null;
-        setSaveState("saved");
-        return;
-      }
       const id = pageIdRef.current;
-      setSaveState("saving");
+      if (!id) return false;
+      // Every title PATCH gets a sequence number. Slow/out-of-order responses from an older
+      // request must never overwrite a newer title, clear a newer pending edit, or move
+      // "last updated" backwards.
+      const seq = ++titleSeqRef.current;
+      const pendingTitle = () => {
+        const pending = pendingRef.current;
+        return pending === null ? null : pending.trim() || "未命名";
+      };
+      if (clean === savedRef.current) {
+        if (pageIdRef.current === id && seq === titleSeqRef.current) {
+          const stillDirty = pendingTitle() !== null && pendingTitle() !== clean;
+          if (!stillDirty) pendingRef.current = null;
+          setTitleSaveState(stillDirty ? "saving" : "saved");
+        }
+        return true;
+      }
+      setTitleSaveState("saving");
       try {
         const data = await api<{ page: PageMeta }>(`/api/pages/${encodeURIComponent(id)}`, { method: "PATCH", json: { title: clean } });
-        if (pageIdRef.current !== id) return;
+        if (pageIdRef.current !== id || seq !== titleSeqRef.current) return true;
         savedRef.current = data.page.title;
-        pendingRef.current = null;
-        setPage((p) => (p ? { ...p, title: data.page.title, updatedAt: data.page.updatedAt } : p));
-        patchPage(id, { title: data.page.title, updatedAt: data.page.updatedAt });
-        setSaveState("saved");
+        const pendingNow = pendingTitle();
+        const hasNewerPending = pendingNow !== null && pendingNow !== data.page.title;
+        if (!hasNewerPending) pendingRef.current = null;
+        const mergedUpdatedAt = Math.max(updatedAtRef.current, data.page.updatedAt);
+        updatedAtRef.current = mergedUpdatedAt;
+        setPage((p) => (p ? { ...p, title: data.page.title, updatedAt: mergedUpdatedAt } : p));
+        patchPage(id, { title: data.page.title, updatedAt: mergedUpdatedAt });
+        setTitleSaveState(hasNewerPending ? "saving" : "saved");
         if (document.activeElement !== titleRef.current && (value.trim() === "" || clean !== value)) {
           setTitle(data.page.title);
         }
+        return true;
       } catch (err) {
-        if (pageIdRef.current !== id) return;
-        setSaveState("error");
+        if (pageIdRef.current !== id || seq !== titleSeqRef.current) return false;
+        setTitleSaveState("error");
         toast.error(errorMessage(err));
+        return false;
       }
     },
     [patchPage, toast],
@@ -204,12 +262,12 @@ export default function PageView() {
     const value = e.target.value.replace(/\n/g, "");
     setTitle(value);
     pendingRef.current = value;
-    setSaveState("saving");
+    setTitleSaveState("saving");
     if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       void commitTitle(value);
-    }, 600);
+    }, TITLE_SAVE_DEBOUNCE_MS);
   }
 
   function onTitleBlur() {
@@ -223,13 +281,195 @@ export default function PageView() {
   }
 
   function handleRestored(updated: PageMeta) {
+    titleSeqRef.current += 1;
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     pendingRef.current = null;
     savedRef.current = updated.title;
+    const mergedUpdatedAt = Math.max(updatedAtRef.current, updated.updatedAt);
+    updatedAtRef.current = mergedUpdatedAt;
     setTitle(updated.title);
-    setPage((p) => (p ? { ...p, ...updated } : updated));
-    patchPage(updated.id, updated);
-    setSaveState("saved");
+    setTitleSaveState("saved");
+    setBodySaveState("saved");
+    setPage((p) => (p ? { ...p, ...updated, updatedAt: mergedUpdatedAt } : { ...updated, updatedAt: mergedUpdatedAt }));
+    patchPage(updated.id, { ...updated, updatedAt: mergedUpdatedAt });
   }
+
+  const handleLocalChange = React.useCallback(() => {
+    if (!ws.canEdit || !pageIdRef.current) return;
+    // Actual persistence is confirmed by the collaboration server's "superdoc:stored" receipt;
+    // there is no client-side timer guessing that content was saved.
+    setBodySaveState("saving");
+  }, [ws.canEdit]);
+
+  const handleRemoteContentChange = React.useCallback(() => {
+    if (!pageIdRef.current) return;
+    // A collaborator's update is in the live document and queued for the next Hocuspocus store.
+    // Keep "正在保存…" (or "等待同步…" if our socket is down) until the server confirms the commit.
+    setBodySaveState("saving");
+  }, []);
+
+  const handleStored = React.useCallback(
+    (storedAt: number) => {
+      const id = pageIdRef.current;
+      if (!id) return;
+      setBodySaveState("saved");
+      if (!Number.isFinite(storedAt) || storedAt <= 0) return;
+      const next = Math.max(updatedAtRef.current, storedAt);
+      updatedAtRef.current = next;
+      setPage((p) => (p && p.id === id ? { ...p, updatedAt: next } : p));
+      patchPage(id, { updatedAt: next });
+    },
+    [patchPage],
+  );
+
+  const handleRemotePage = React.useCallback(
+    (meta: { title: string; updatedAt: number }) => {
+      const id = pageIdRef.current;
+      if (!id) return;
+      const next = Math.max(updatedAtRef.current, meta.updatedAt);
+      updatedAtRef.current = next;
+      // Only an unsaved local title edit wins over the remote rename. Merely having the caret
+      // parked in the title field (no pending changes) must not freeze the displayed title.
+      const localTitleDirty = pendingRef.current !== null || titleSaveState === "saving";
+      if (!localTitleDirty) {
+        savedRef.current = meta.title;
+        titleSeqRef.current += 1;
+        setTitle(meta.title);
+        setTitleSaveState("saved");
+        setPage((p) => (p && p.id === id ? { ...p, title: meta.title, updatedAt: next } : p));
+        patchPage(id, { title: meta.title, updatedAt: next });
+      } else {
+        setPage((p) => (p && p.id === id ? { ...p, updatedAt: next } : p));
+        patchPage(id, { updatedAt: next });
+      }
+    },
+    [patchPage, titleSaveState],
+  );
+
+  // If the collaboration socket is up and a store receipt still has not arrived, surface a
+  // timeout error instead of spinning forever. A late receipt or any new edit clears it.
+  React.useEffect(() => {
+    if (bodySaveState !== "saving" || collabStatus !== "synced") return;
+    const id = pageIdRef.current;
+    const timer = window.setTimeout(() => {
+      if (pageIdRef.current === id) {
+        setBodySaveState((state) => (state === "saving" ? "error" : state));
+      }
+    }, BODY_STORE_ACK_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [bodySaveState, collabStatus, pageId]);
+
+  const handleManualSave = React.useCallback(async () => {
+    if (!ws.canEdit) {
+      toast.info("当前为只读模式，无法手动保存版本");
+      return;
+    }
+    const id = pageIdRef.current;
+    if (!id) return;
+    if (bodySaveState === "error" || (bodySaveState === "saving" && collabStatus !== "synced")) {
+      toast.info("正文尚未同步到服务器，请等待保存完成后再手动创建快照");
+      return;
+    }
+    if (manualSaveInFlightRef.current) {
+      toast.info("正在保存当前版本，请稍候…");
+      return;
+    }
+    const remaining = manualSaveCooldownRemaining(id);
+    if (remaining > 0) {
+      toast.info(`保存过于频繁，请 ${Math.max(1, Math.ceil(remaining / 1000))} 秒后再试`);
+      return;
+    }
+    manualSaveInFlightRef.current = true;
+    noteManualSaveAttempt(id);
+    try {
+      // Flush a pending title edit first so the snapshot's title matches the saved page title.
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (pendingRef.current !== null) {
+        const nextTitle = title.trim() ? title : "未命名";
+        if (!title.trim()) setTitle("未命名");
+        const titleSaved = await commitTitle(nextTitle);
+        if (!titleSaved) return;
+      }
+      if (pageIdRef.current !== id) return;
+      if (pendingRef.current !== null) {
+        toast.info("标题仍在保存，请稍后再试");
+        return;
+      }
+      const data = await api<{ version: { id: string; createdAt: number }; created: boolean }>(
+        `/api/pages/${encodeURIComponent(id)}/versions`,
+        { method: "POST" },
+      );
+      if (pageIdRef.current !== id) return;
+      if (data.created) toast.success("已手动保存当前版本快照，可在历史版本中查看");
+      else toast.info("当前内容已是最新快照");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      manualSaveInFlightRef.current = false;
+    }
+  }, [ws.canEdit, title, commitTitle, toast, bodySaveState, collabStatus]);
+
+  React.useEffect(() => {
+    // Override the browser's Save Page (HTML) shortcut with an app-level manual snapshot.
+    // Ctrl/Cmd+V stays untouched so normal and spreadsheet paste keep working.
+    const onManualSaveKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key.toLowerCase() !== "s" && e.code !== "KeyS") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      // While the history panel is open, its own shortcut handler saves through the panel so
+      // the freshly created snapshot appears in the list immediately.
+      if (historyOpenRef.current) return;
+      void handleManualSave();
+    };
+    window.addEventListener("keydown", onManualSaveKey, true);
+    return () => window.removeEventListener("keydown", onManualSaveKey, true);
+  }, [handleManualSave]);
+
+  React.useEffect(() => {
+    // A title PATCH can fail while the network is down. Retry it automatically when the browser
+    // comes back online instead of leaving "保存失败" until the user edits the title again.
+    if (titleSaveState !== "error") return;
+    const onOnline = () => {
+      const pending = pendingRef.current;
+      if (pending !== null) void commitTitle(pending);
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [titleSaveState, commitTitle]);
+
+  React.useEffect(() => {
+    const syncOnline = () => setIsOnline(navigator.onLine);
+    const wentOffline = () => setIsOnline(false);
+    const cameBackOnline = () => setIsOnline(true);
+    window.addEventListener("online", cameBackOnline);
+    window.addEventListener("offline", wentOffline);
+    window.addEventListener("focus", syncOnline);
+    document.addEventListener("visibilitychange", syncOnline);
+    return () => {
+      window.removeEventListener("online", cameBackOnline);
+      window.removeEventListener("offline", wentOffline);
+      window.removeEventListener("focus", syncOnline);
+      document.removeEventListener("visibilitychange", syncOnline);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    // Browser offline event is immediate; a dropped collaboration socket gets a short grace
+    // period so a quick reconnect / re-authentication does not flash a warning needlessly.
+    if (isOnline && collabStatus === "synced") {
+      setConnectionInterrupted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setConnectionInterrupted(true), isOnline ? 450 : 0);
+    return () => window.clearTimeout(timer);
+  }, [isOnline, collabStatus]);
 
   async function runExport(kind: "md" | "html" | "json") {
     setExportOpen(false);
@@ -256,7 +496,10 @@ export default function PageView() {
   }
 
   const displayTitle = title || "未命名";
-  const saveLabel = saveState === "saving" ? "正在保存…" : saveState === "error" ? "保存失败" : "已保存";
+  const saveLabel =
+    saveState === "saving" ? "正在保存…" : saveState === "offline" ? "等待同步…" : saveState === "error" ? "保存失败" : "已保存";
+  const collabDisplayStatus: CollabStatus = !isOnline ? "reconnecting" : collabStatus;
+  const collabDisplayLabel = !isOnline ? "网络已断开" : STATUS_LABEL[collabStatus];
   const otherPresence = React.useMemo(() => {
     const seen = new Set<string>();
     const list: PresenceUser[] = [];
@@ -344,10 +587,35 @@ export default function PageView() {
       ))}
             </div>
           )}
-          <div className={`collab-pill status-${collabStatus}`} title={STATUS_LABEL[collabStatus]}>
+          <div className={`collab-pill status-${collabDisplayStatus}`} title={collabDisplayLabel}>
             <i />
-            <span>{STATUS_LABEL[collabStatus]}</span>
+            <span>{collabDisplayLabel}</span>
           </div>
+          {page && (
+            <div
+              className={`topbar-save-meta save-${saveState}`}
+              title={`${saveLabel} · 最后更新 ${formatExactTime(page.updatedAt)}`}
+              aria-label={`${saveLabel}，最后更新 ${formatRelative(page.updatedAt, now)}`}
+            >
+              <span className={`save-state save-${saveState}`} aria-live="polite">
+                {saveState === "saved" ? (
+                  <Check size={13} />
+                ) : saveState === "saving" ? (
+                  <span className="mini-spinner" />
+                ) : saveState === "offline" ? (
+                  <CloudOff size={13} />
+                ) : (
+                  <CircleAlert size={13} />
+                )}
+                <span className="save-state-label">{saveLabel}</span>
+              </span>
+              <span className="meta-dot topbar-save-dot">·</span>
+              <span className="topbar-updated">
+                <span className="updated-prefix">最后更新 </span>
+                <span className="updated-ago">{formatRelative(page.updatedAt, now)}</span>
+              </span>
+            </div>
+          )}
           {ws.canEdit && page && (
             <button
               type="button"
@@ -414,6 +682,16 @@ export default function PageView() {
       </header>
 
       <div className="page-scroll">
+        {connectionInterrupted && !collabError && (
+          <div className="collab-banner network-banner" role="alert">
+            <CloudOff size={17} />
+            <span>
+              {!isOnline
+                ? "网络已断开：正在编辑的内容仅暂存在本页，尚未保存到服务器。请勿刷新或关闭页面，恢复网络后会自动同步。"
+                : "协作连接中断，正在重连…当前修改尚未保存到服务器，请勿刷新或关闭页面。"}
+            </span>
+          </div>
+        )}
         {collabError && (
           <div className="collab-banner" role="alert">
             <CircleAlert size={17} />
@@ -476,23 +754,14 @@ export default function PageView() {
                 }
               }}
             />
-            <div className="page-meta-row">
-              <span className={`save-state save-${saveState}`}>
-                {saveState === "saved" ? <Check size={13} /> : saveState === "saving" ? <span className="mini-spinner" /> : <CircleAlert size={13} />}
-                {saveLabel}
-              </span>
-              <span className="meta-dot">·</span>
-              <span>最后更新 {formatRelative(page.updatedAt)}</span>
-              {!ws.canEdit && (
-                <>
-                  <span className="meta-dot">·</span>
-                  <span className="readonly-pill">
-                    <Lock size={12} /> 只读模式
-                  </span>
-                </>
-              )}
-              {!ws.canEdit && <span className="viewer-tip">你可以阅读全部内容，编辑功能已关闭</span>}
-            </div>
+            {!ws.canEdit && (
+              <div className="page-meta-row">
+                <span className="readonly-pill">
+                  <Lock size={12} /> 只读模式
+                </span>
+                <span className="viewer-tip">你可以阅读全部内容，编辑功能已关闭</span>
+              </div>
+            )}
             {children.length > 0 && (
               <div className="subpages-bar">
                 <div className="subpages-head">
@@ -526,6 +795,10 @@ export default function PageView() {
                 theme={ws.themeDark ? "dark" : "light"}
                 onPresence={setPresence}
                 onStatus={(s) => setCollabStatus(s)}
+                onLocalChange={handleLocalChange}
+                onRemoteChange={handleRemoteContentChange}
+                onStored={handleStored}
+                onRemotePage={handleRemotePage}
                 onAuthError={() => {
                   setCollabError("auth");
                   void refreshAuth();

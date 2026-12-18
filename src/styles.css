@@ -19,6 +19,8 @@
   --accent-soft: #fbece5;
   --accent-softer: #fdf4ef;
   --accent-text: #a85234;
+  --selection-bg: rgba(217, 119, 87, 0.42);
+  --paragraph-block-bg-hover: rgba(244, 237, 227, 0.46);
   --green: #4f8f72;
   --green-soft: #e6f2ec;
   --green-text: #35705a;
@@ -60,6 +62,8 @@ html[data-theme="dark"] {
   --accent-soft: #3a2a23;
   --accent-softer: #2a211d;
   --accent-text: #f0a488;
+  --selection-bg: rgba(226, 140, 108, 0.5);
+  --paragraph-block-bg-hover: rgba(255, 247, 236, 0.042);
   --green: #6fb394;
   --green-soft: #22332b;
   --green-text: #8ecfaf;
@@ -109,6 +113,10 @@ select {
   font-family: inherit;
   color: inherit;
 }
+input,
+textarea {
+  caret-color: var(--accent-text);
+}
 
 button,
 a {
@@ -125,7 +133,13 @@ a {
 }
 
 ::selection {
-  background: rgba(217, 119, 87, 0.22);
+  background: var(--selection-bg);
+}
+.text-input::selection,
+input::selection,
+textarea::selection {
+  background: var(--selection-bg);
+  color: var(--text);
 }
 
 *:focus-visible {
@@ -476,7 +490,10 @@ a {
   border: 1px solid var(--line-strong);
   background: var(--bg-elevated);
   color: var(--text);
+  caret-color: var(--accent-text);
   font-size: 14px;
+  -webkit-user-select: text;
+  user-select: text;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
   outline: none;
 }
@@ -3138,6 +3155,14 @@ a.home-card:hover .home-card-arrow {
 .collab-banner svg {
   flex: none;
 }
+.collab-banner.network-banner {
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  border-bottom-color: color-mix(in srgb, var(--amber) 26%, transparent);
+}
+.collab-banner.network-banner svg {
+  color: var(--amber);
+}
 .page-paper {
   width: 100%;
   max-width: 880px;
@@ -3194,6 +3219,30 @@ a.home-card:hover .home-card-arrow {
 }
 .save-state.save-error {
   color: var(--danger);
+}
+.save-state.save-offline {
+  color: var(--amber-text);
+}
+/* Save status + live update time live in the sticky page top bar. */
+.topbar-save-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.topbar-save-meta .save-state {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.topbar-save-meta .topbar-updated {
+  color: var(--text-3);
+  white-space: nowrap;
 }
 .mini-spinner {
   width: 11px;
@@ -3399,6 +3448,20 @@ a.home-card:hover .home-card-arrow {
   padding-top: 3px;
   padding-bottom: 3px;
 }
+/* Paragraphs read as one soft block, including soft line breaks (Shift+Enter): only the hovered
+   paragraph shows a very light tint spanning the whole block, with a small rounded gap between
+   sibling blocks. */
+.sd-editor .bn-block-outer .bn-block-content[data-content-type="paragraph"] {
+  margin: 2px -10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  background-color: transparent;
+  transition: background-color 0.16s ease;
+}
+.sd-editor .bn-block-outer .bn-block-content[data-content-type="paragraph"]:hover {
+  background-color: var(--paragraph-block-bg-hover);
+}
 .sd-editor .bn-block-content[data-content-type="heading"] {
   font-weight: 750;
   letter-spacing: -0.025em;
@@ -3448,6 +3511,12 @@ a.home-card:hover .home-card-arrow {
 .sd-editor .bn-side-menu-button {
   border-radius: 6px;
 }
+/* Keep the + / drag tools comfortably clear of the paragraph's hover tint on desktop/tablet. */
+@media (min-width: 621px) {
+  .sd-editor div:has(> .bn-side-menu) {
+    margin-left: -20px;
+  }
+}
 .sd-editor .bn-drag-handle-menu {
   border-radius: 11px !important;
   box-shadow: var(--shadow-md) !important;
@@ -3483,6 +3552,15 @@ a.home-card:hover .home-card-arrow {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent), var(--shadow-sm);
   cursor: default;
+}
+/* BlockNote paints node selection as an ::after overlay with a 4px radius and a 4px inset ring.
+   Custom bordered cards (poll / chart) have a 16px radius and clip their contents, so align the
+   overlay with the card's own rounded border and use a cleaner, fully visible selection ring. */
+.sd-editor .bn-block-content .sd-block::after,
+.sd-editor .bn-block-content .ProseMirror-selectednode > .sd-block::after {
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--accent) 4%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 56%, transparent);
 }
 .sd-block .text-input {
   cursor: text;
@@ -5574,6 +5652,30 @@ html[data-theme="dark"] .cmdk-backdrop {
   .share-state-top {
     left: 20px;
     top: 20px;
+  }
+}
+
+/* Compact save status: keep the relative time visible on medium widths, icon only on phones. */
+@media (max-width: 1120px) {
+  .topbar-save-meta .save-state-label,
+  .topbar-save-meta .topbar-save-dot,
+  .topbar-save-meta .updated-prefix {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .topbar-save-meta {
+    width: 22px;
+    justify-content: center;
+    padding: 0;
+  }
+  .topbar-save-meta .updated-ago {
+    display: none;
+  }
+  /* Keep the page name visible in the phone top bar; the save icon takes the old dot slot. */
+  .page-topbar .collab-pill {
+    display: none;
   }
 }
 

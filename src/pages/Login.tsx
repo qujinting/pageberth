@@ -60,8 +60,8 @@ export default function Login() {
           </Link>
         </div>
         <span className="auth-eyebrow">欢迎回来</span>
-        <h1 className="auth-title">登录你的工作区</h1>
-        <p className="auth-sub">继续和同伴一起，把未完成的那一页写下去。</p>
+        <h1 className="auth-title">登录你的文档空间</h1>
+        <p className="auth-sub">继续写下只属于你的那一页。</p>
 
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           {error && (
@@ -107,7 +107,7 @@ export default function Login() {
           </button>
         </form>
         <p className="auth-note">
-          账号由工作区管理员创建。忘记密码时，请让管理员帮你重置。
+          账号由管理员创建，登录后可在侧边栏修改密码；管理员不能查看你的文档或重置你的密码。
         </p>
         <Link to="/" className="auth-back">
           ← 返回首页

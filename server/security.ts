@@ -113,9 +113,10 @@ export function shareTokenFor(shareId: string): string {
 export function findShareByToken(token: string | undefined): ShareRow | null {
   if (!token || token.length < 20) return null;
   const row = db
-    .prepare("SELECT * FROM page_shares WHERE token_hash = ? AND status = 'active'")
+    .prepare("SELECT * FROM page_shares WHERE token_hash = ? AND status = 'active' AND role = 'view'")
     .get(sha256Hex(token)) as ShareRow | undefined;
   if (!row) return null;
+  if (row.role !== "view") return null;
   if (shareTokenFor(row.id) !== token) return null;
   return row;
 }
@@ -164,5 +165,5 @@ export function rateLimit(key: string, max: number, windowMs: number): boolean {
 }
 
 export function isShareRole(v: unknown): v is ShareRole {
-  return v === "view" || v === "edit";
+  return v === "view";
 }

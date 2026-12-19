@@ -1,7 +1,7 @@
 import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { config } from "./config";
-import { db, now, type PageRow, type ShareRole, type Role } from "./db";
+import { db, now, type PageRow, type Role } from "./db";
 import { findShareByToken, parseCookies, randomId, userFromToken } from "./security";
 import { extractPlainTextFromDoc, extractPlainTextFromState, replaceDocFromState } from "./ytext";
 import {
@@ -10,7 +10,7 @@ import {
   recordCollabLoad,
   recordCollabStore,
 } from "./diagnostics";
-import { canAccessPage, isPublicExpired, publicExpiredCollabError } from "./publicValidity";
+import { canReadPublicPage, publicExpiredCollabError } from "./publicValidity";
 
 export type VersionReason = "auto" | "manual" | "before_restore";
 
@@ -107,7 +107,7 @@ export function broadcastToPage(pageId: string, message: Record<string, unknown>
 export interface CollabContext {
   kind: "member" | "share";
   pageId: string;
-  role: Role | ShareRole;
+  role: Role | "view";
   name: string;
   color: string;
   userId?: string;
@@ -122,7 +122,9 @@ function pickColor(seed: string): string {
 }
 
 function livePage(pageId: string): PageRow | null {
-  const p = db.prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL").get(pageId) as PageRow | undefined;
+  const p = db
+    .prepare("SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL AND moderation_status = 'active'")
+    .get(pageId) as PageRow | undefined;
   return p ?? null;
 }
 
@@ -158,14 +160,15 @@ export const collabServer = new Server<CollabContext>({
       if (documentName !== share.page_id) throw new Error("Document mismatch");
       const sharedPage = livePage(share.page_id);
       if (!sharedPage) throw new Error("Page unavailable");
-      if (isPublicExpired(sharedPage)) throw publicExpiredCollabError();
-      connectionConfig.readOnly = share.role === "view";
+      if (!canReadPublicPage(sharedPage)) throw publicExpiredCollabError();
+      // Public share visitors are always read-only.
+      connectionConfig.readOnly = true;
       return {
         kind: "share",
         pageId: share.page_id,
         shareId: share.id,
-        role: share.role,
-        name: share.role === "view" ? "只读访客" : "协作访客",
+        role: "view",
+        name: "只读访客",
         color: pickColor(share.id),
       } satisfies CollabContext;
     }
@@ -174,11 +177,9 @@ export const collabServer = new Server<CollabContext>({
       const user = userFromToken(cookies.sd_session);
       if (!user) throw new Error("Not signed in");
       const memberPage = livePage(documentName);
-      if (documentName !== memberPage?.id) throw new Error("Page unavailable");
-      if (memberPage && !canAccessPage(user, memberPage)) {
-        throw publicExpiredCollabError();
-      }
-      connectionConfig.readOnly = user.role === "viewer";
+      // Private pages are accessible only to their owner. System administrators get no bypass.
+      if (documentName !== memberPage?.id || memberPage.owner_id !== user.id) throw new Error("Page unavailable");
+      connectionConfig.readOnly = false;
       return {
         kind: "member",
         pageId: documentName,

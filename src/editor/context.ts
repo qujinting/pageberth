@@ -15,7 +15,7 @@ export const EditorUiContext = React.createContext<EditorUiState>({
   canEdit: true,
   voterKey: "local",
   mode: "member",
-  role: "owner",
+  role: "member",
 });
 
 export function useEditorUi(): EditorUiState {

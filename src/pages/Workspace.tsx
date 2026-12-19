@@ -29,7 +29,6 @@ export default function Workspace() {
   const [deleteTarget, setDeleteTarget] = React.useState<PageMeta | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const [themeDark, setThemeDark] = useDarkTheme();
-  const [expiryClock, setExpiryClock] = React.useState(() => Date.now());
 
   const refreshPages = React.useCallback(async () => {
     try {
@@ -49,37 +48,6 @@ export default function Workspace() {
   React.useEffect(() => {
     void refreshPages();
   }, [refreshPages]);
-
-  // 非文档管理员侧：公开到期的页面要从侧边栏/首页/搜索入口同时消失，而不是只等下一次刷新。
-  // 系统管理员角色没有特权：只有页面创建者（文档管理员）在到期后仍能看到自己的页面。
-  React.useEffect(() => {
-    setExpiryClock(Date.now());
-  }, [pages, user]);
-
-  React.useEffect(() => {
-    if (!user) return;
-    const current = Date.now();
-    const upcoming = pages
-      .filter((p) => p.createdBy !== user.id)
-      .map((p) => p.publicExpiresAt)
-      .filter((t): t is number => typeof t === "number" && t > current);
-    if (!upcoming.length) return;
-    const next = Math.min(...upcoming);
-    const delay = Math.min(Math.max(0, next - Date.now()) + 25, 2_147_483_647);
-    const timer = window.setTimeout(() => setExpiryClock(Date.now()), delay);
-    return () => window.clearTimeout(timer);
-  }, [pages, user, expiryClock]);
-
-  const visiblePages = React.useMemo(() => {
-    if (!user) return pages;
-    return pages.filter(
-      (p) =>
-        p.createdBy === user.id ||
-        p.publicExpiresAt === null ||
-        p.publicExpiresAt === undefined ||
-        p.publicExpiresAt > expiryClock,
-    );
-  }, [pages, user, expiryClock]);
 
   React.useEffect(() => {
     setSidebarOpen(false);
@@ -213,9 +181,9 @@ export default function Workspace() {
   })();
   const ctx: WorkspaceCtx = {
     user: currentUser,
-    pages: visiblePages,
+    pages,
     pagesLoading,
-    canEdit: currentUser.role !== "viewer",
+    canEdit: true,
     refreshPages,
     patchPage,
     createPage,

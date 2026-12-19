@@ -70,8 +70,8 @@ export default function Setup() {
           </Link>
         </div>
         <span className="auth-eyebrow">首次使用 · 只需一分钟</span>
-        <h1 className="auth-title">创建你的工作区</h1>
-        <p className="auth-sub">这个账号将成为管理员，之后可以邀请成员并分配编辑或只读权限。</p>
+        <h1 className="auth-title">创建你的文档空间</h1>
+        <p className="auth-sub">这个账号将成为系统管理员，之后可以添加普通用户；文档始终只对创建者本人可见。</p>
 
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           {error && (
@@ -142,10 +142,10 @@ export default function Setup() {
             </div>
           </label>
           <button type="submit" className="btn btn-primary btn-block btn-lg auth-submit" disabled={busy}>
-            {busy ? "正在创建…" : "创建工作区"} {!busy && <ArrowRight size={17} />}
+            {busy ? "正在创建…" : "创建文档空间"} {!busy && <ArrowRight size={17} />}
           </button>
         </form>
-        <p className="auth-note">工作区创建后，只有管理员可以添加成员，外部访客需要通过专属分享链接进入。</p>
+        <p className="auth-note">对外注册暂未开放，账号由管理员添加。每位用户登录后只看到自己创建的文档；未登录访客只能通过公开只读链接查看单个页面。</p>
         <Link to="/" className="auth-back">
           ← 返回首页
         </Link>

@@ -205,7 +205,8 @@ export function DocEditor({
   onRemotePage,
   apiRef,
 }: DocEditorProps) {
-  const canEdit = role === "owner" || role === "editor" || role === "edit";
+  // Registered users edit only their own personal pages; public share visitors are always read-only.
+  const canEdit = mode === "member";
   const voterKey = `${mode === "member" ? "u" : "g"}:${user.id}`;
   const cb = React.useRef({ onPresence, onStatus, onAuthError, onError, onLocalChange, onRemoteChange, onStored, onRemotePage });
   cb.current = { onPresence, onStatus, onAuthError, onError, onLocalChange, onRemoteChange, onStored, onRemotePage };

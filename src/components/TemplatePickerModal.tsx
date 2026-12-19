@@ -111,9 +111,9 @@ export function TemplatePickerModal({
           <span className={`template-icon icon-${template.icon}`}>{ICONS[template.icon] || ICONS.custom}</span>
           <span className="template-card-body">
             <strong className="template-name">{template.name}</strong>
-            <span className="template-desc">{template.description || "团队自定义模板"}</span>
+            <span className="template-desc">{template.description || "个人自定义模板"}</span>
             <span className="template-meta">
-              {isCustom ? "团队模板" : "内置模板"} · {templateSummary(template)}
+              {isCustom ? "个人模板" : "内置模板"} · {templateSummary(template)}
               {creatingId === template.id ? " · 正在创建…" : ""}
             </span>
           </span>
@@ -192,7 +192,7 @@ export function TemplatePickerModal({
 
         <div className="template-section-head template-custom-head">
           <h3>
-            <Layers size={15} /> 团队模板
+            <Layers size={15} /> 我的模板
           </h3>
           <span>在任意页面顶部的「导出」菜单里可以把当前页面另存为模板</span>
         </div>
@@ -207,7 +207,7 @@ export function TemplatePickerModal({
           </div>
         ) : loadError ? (
           <div className="template-empty template-error">
-            <span>加载团队模板失败：{loadError}</span>
+            <span>加载个人模板失败：{loadError}</span>
             <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCustom()}>
               重试
             </button>
@@ -215,7 +215,7 @@ export function TemplatePickerModal({
         ) : custom.length === 0 ? (
           <div className="template-empty">
             <Layers size={18} />
-            <span>还没有团队模板。打开一个整理好的页面，在顶部「导出」菜单选择「保存为模板…」，就能在这里一键复用。</span>
+            <span>还没有个人模板。打开一个整理好的页面，在顶部「导出」菜单选择「保存为模板…」，就能在这里一键复用。</span>
           </div>
         ) : (
           <div className="template-grid">{custom.map(renderCard)}</div>

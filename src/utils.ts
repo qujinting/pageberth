@@ -51,11 +51,9 @@ export function useNow(intervalMs = 15_000): number {
 }
 
 export const ROLE_LABEL: Record<string, string> = {
-  owner: "管理员",
-  editor: "编辑者",
-  viewer: "只读成员",
-  edit: "可编辑",
-  view: "仅查看",
+  admin: "系统管理员",
+  member: "普通用户",
+  view: "只读访客",
 };
 
 export async function copyText(text: string): Promise<boolean> {

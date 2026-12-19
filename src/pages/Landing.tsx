@@ -18,8 +18,8 @@ import { useAuth } from "../auth";
 const FEATURES = [
   {
     icon: Users,
-    title: "实时协同，像坐在一起",
-    text: "光标、选区与在线成员实时可见，每一次修改都瞬间同步。",
+    title: "个人文档空间，边界清清楚楚",
+    text: "每个账号只能看到和管理自己创建的文档；系统管理员也不查看或修改别人的内容。",
     tone: "coral",
   },
   {
@@ -37,7 +37,7 @@ const FEATURES = [
   {
     icon: Share2,
     title: "分享有分寸，链接可随时收回",
-    text: "为单个页面开启只读或可编辑链接，无需登录也能一起看、一起写。",
+    text: "为单个页面开启公开只读链接，无需登录即可阅读，随时轮换、设置有效期或停用。",
     tone: "amber",
   },
 ];
@@ -45,7 +45,7 @@ const FEATURES = [
 export default function Landing() {
   const { user, needsSetup } = useAuth();
   const primaryTo = user ? "/app" : needsSetup ? "/setup" : "/login";
-  const primaryLabel = user ? "进入工作区" : needsSetup ? "创建管理员账号" : "开始使用";
+  const primaryLabel = user ? "进入我的文档" : needsSetup ? "创建管理员账号" : "开始使用";
 
   return (
     <div className="landing">
@@ -59,7 +59,7 @@ export default function Landing() {
           <div className="landing-nav-actions">
             {user ? (
               <Link to="/app" className="btn btn-primary btn-sm">
-                进入工作区 <ArrowRight size={15} />
+                进入我的文档 <ArrowRight size={15} />
               </Link>
             ) : (
               <>
@@ -80,15 +80,15 @@ export default function Landing() {
           <div className="hero-copy">
             <div className="hero-eyebrow">
               <Sparkles size={14} />
-              <span>为小团队而生的协同文档</span>
+              <span>为个人而生的云端文档</span>
             </div>
             <h1 className="hero-title">
               把想法，
               <br />
-              <span className="hero-em">一起</span>写成现实。
+              <span className="hero-em">安静</span>写成现实。
             </h1>
             <p className="hero-sub">
-              SuperDoc 是一个轻盈、专注的多人协同文档空间。像用纸笔一样自然地写，和同伴同时落笔，把每一页都变成团队共同的作品。
+              SuperDoc 是一个轻盈、专注的个人文档空间。像用纸笔一样自然地写，每一页只属于你自己；需要分享时，再把单页作为只读内容发给别人。
             </p>
             <div className="hero-cta">
               <Link to={primaryTo} className="btn btn-primary btn-lg">
@@ -100,13 +100,13 @@ export default function Landing() {
             </div>
             <div className="hero-proof">
               <span>
-                <Check size={14} /> 实时协同
+                <Check size={14} /> 独立个人空间
               </span>
               <span>
                 <Check size={14} /> 图片与图表
               </span>
               <span>
-                <Check size={14} /> 灵活的分享权限
+                <Check size={14} /> 公开只读可控
               </span>
             </div>
           </div>
@@ -203,17 +203,17 @@ export default function Landing() {
         <section id="collab" className="collab-band">
           <div className="collab-inner">
             <div className="collab-copy">
-              <span className="section-kicker">BUILT FOR SMALL TEAMS</span>
-              <h2>两三个人的团队，也能拥有顺手的工作台。</h2>
+              <span className="section-kicker">YOUR SPACE, YOUR RULES</span>
+              <h2>每个人都有自己的文档空间。</h2>
               <p>
-                管理员邀请成员并分配编辑或只读权限；需要外部伙伴参与时，为单个页面生成分享链接，随时轮换或停用。每条链接只打开这一页，边界清清楚楚。
+                账号由管理员邀请创建，但文档只属于创建者本人：管理员看不到、搜不到，也不能转交或重置密码。需要给别人看时，为单个页面生成只读链接，随时轮换、设置有效期或停用。
               </p>
               <ul className="collab-points">
                 <li>
-                  <Users size={17} /> 成员角色：管理员 / 编辑者 / 只读
+                  <Users size={17} /> 账号类型：普通用户 / 系统管理员
                 </li>
                 <li>
-                  <Share2 size={17} /> 每页独立分享：只读查看或免登录协作
+                  <Share2 size={17} /> 每页独立分享：匿名访客只能只读查看
                 </li>
                 <li>
                   <ImageIcon size={17} /> 图片安全存放，链接失效后不再可读
@@ -239,7 +239,7 @@ export default function Landing() {
                   <MousePointer2 size={18} />
                 </span>
                 <div>
-                  <strong>可编辑分享链接</strong>
+                  <strong>公开只读 · 禁止修改</strong>
                   <code>qujt.cn/s/••••••••••••</code>
                 </div>
                 <span className="art-switch on" />

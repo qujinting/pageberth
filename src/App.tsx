@@ -15,7 +15,7 @@ const ShareView = React.lazy(() => import("./pages/ShareView"));
 function RequireAuth() {
   const { loading, user, needsSetup } = useAuth();
   const location = useLocation();
-  if (loading) return <FullScreenLoader label="正在打开工作区…" />;
+  if (loading) return <FullScreenLoader label="正在打开文档空间…" />;
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   return <Outlet />;

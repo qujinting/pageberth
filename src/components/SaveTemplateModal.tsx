@@ -6,7 +6,7 @@ import { Modal } from "./ui";
 import { useToast } from "../toast";
 
 /**
- * Save the current page's blocks as a reusable team template. The snapshot is sanitized:
+ * Save the current page's blocks as a reusable personal template. The snapshot is sanitized:
  * block ids are dropped, images/attachments become a note, poll votes are cleared.
  */
 export function SaveTemplateModal({
@@ -62,7 +62,7 @@ export function SaveTemplateModal({
           blocks: sanitizeTemplateBlocks(blocks),
         },
       });
-      toast.success(`已保存为团队模板「${cleanName}」`);
+      toast.success(`已保存为个人模板「${cleanName}」`);
       onClose();
     } catch (err) {
       setError(errorMessage(err));
@@ -72,7 +72,7 @@ export function SaveTemplateModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="保存为团队模板" subtitle="保存后，团队成员可以在「从模板新建」里一键复用这个页面的内容。" width={500}>
+    <Modal open={open} onClose={onClose} title="保存为个人模板" subtitle="保存后，你可以在「从模板新建」里一键复用这个页面的内容；其他用户看不到你的模板。" width={500}>
       <form className="template-save-form" onSubmit={(e) => void submit(e)}>
         <div className="template-save-note">
           <LayoutTemplate size={16} />

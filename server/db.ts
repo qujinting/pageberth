@@ -4,16 +4,18 @@ import { config } from "./config";
 export const db = new Database(config.dbPath);
 db.pragma("journal_mode = WAL");
 db.pragma("synchronous = NORMAL");
-db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 4000");
+// Table rebuild migrations temporarily recreate tables that are referenced by foreign keys.
+// Integrity is checked explicitly below before the database is exposed to the rest of the app.
+db.pragma("foreign_keys = OFF");
 
-db.exec(`
+const INITIAL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('owner','editor','viewer')),
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -24,19 +26,20 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 CREATE TABLE IF NOT EXISTS pages (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL DEFAULT '未命名',
   parent_id TEXT NULL,
   position REAL NOT NULL DEFAULT 0,
-  created_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  deleted_at INTEGER NULL
+  deleted_at INTEGER NULL,
+  deleted_batch TEXT NULL,
+  public_expires_at INTEGER NULL,
+  moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active','banned'))
 );
-CREATE INDEX IF NOT EXISTS idx_pages_list ON pages(deleted_at, position);
 
 CREATE TABLE IF NOT EXISTS assets (
   id TEXT PRIMARY KEY,
@@ -69,35 +72,19 @@ CREATE TABLE IF NOT EXISTS page_shares (
   created_at INTEGER NOT NULL,
   revoked_at INTEGER NULL
 );
-CREATE INDEX IF NOT EXISTS idx_shares_page ON page_shares(page_id, role, status);
 
 CREATE TABLE IF NOT EXISTS yjs_docs (
   page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
   state BLOB NOT NULL,
   updated_at INTEGER NOT NULL
 );
-`);
 
-// v2 migrations (idempotent): recycle-bin deletion batch + content text index + version snapshots.
-try {
-  db.exec("ALTER TABLE pages ADD COLUMN deleted_batch TEXT NULL");
-} catch {
-  /* column already exists */
-}
-try {
-  // Public sharing validity: NULL = never expires. When passed, only workspace administrators
-  // (role = owner) may read or edit the page; public links remain stored so an admin can extend
-  // the date or disable expiry again.
-  db.exec("ALTER TABLE pages ADD COLUMN public_expires_at INTEGER NULL");
-} catch {
-  /* column already exists */
-}
-db.exec(`
 CREATE TABLE IF NOT EXISTS page_search (
   page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
   text TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
+
 CREATE TABLE IF NOT EXISTS page_versions (
   id TEXT PRIMARY KEY,
   page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
@@ -108,21 +95,157 @@ CREATE TABLE IF NOT EXISTS page_versions (
   created_at INTEGER NOT NULL,
   size_bytes INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_versions_page ON page_versions(page_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS page_templates (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL DEFAULT '未命名',
   blocks_json TEXT NOT NULL,
-  created_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+`;
+
+db.exec(INITIAL_SCHEMA);
+
+function tableSql(name: string): string {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql?: string } | undefined;
+  return row?.sql || "";
+}
+
+function tableColumns(name: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[];
+  return new Set(rows.map((r) => r.name));
+}
+
+function fallbackOwnerId(): string | null {
+  const row = db
+    .prepare("SELECT id FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at ASC LIMIT 1")
+    .get() as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+// v3 migration: collapse owner/editor/viewer into admin/member. Existing editors and viewers
+// become ordinary members with their own personal document space.
+if (!tableSql("users").includes("'admin'")) {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE users_v3 (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO users_v3 (id, email, name, password_hash, role, created_at, updated_at)
+      SELECT id, email, name, password_hash,
+             CASE role WHEN 'owner' THEN 'admin' ELSE 'member' END,
+             created_at, updated_at
+      FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_v3 RENAME TO users;
+    `);
+  })();
+}
+
+// v3 migration: pages belong to exactly one owner. Legacy pages with a missing created_by are
+// assigned to the oldest administrator so no existing content becomes orphaned.
+{
+  const cols = tableColumns("pages");
+  if (!cols.has("owner_id") || cols.has("created_by") || !cols.has("moderation_status")) {
+    const hasDeletedBatch = cols.has("deleted_batch");
+    const hasPublicExpiresAt = cols.has("public_expires_at");
+    const pageCount = (db.prepare("SELECT COUNT(*) AS c FROM pages").get() as { c: number }).c;
+    const fallback = fallbackOwnerId();
+    if (pageCount > 0 && !fallback) throw new Error("cannot migrate pages: no user exists to own legacy pages");
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE pages_v3 (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '未命名',
+          parent_id TEXT NULL,
+          position REAL NOT NULL DEFAULT 0,
+          owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          deleted_at INTEGER NULL,
+          deleted_batch TEXT NULL,
+          public_expires_at INTEGER NULL,
+          moderation_status TEXT NOT NULL DEFAULT 'active' CHECK (moderation_status IN ('active','banned'))
+        );
+      `);
+      const deletedBatchExpr = hasDeletedBatch ? "deleted_batch" : "NULL";
+      const expiresExpr = hasPublicExpiresAt ? "public_expires_at" : "NULL";
+      db.prepare(
+        `INSERT INTO pages_v3
+           (id, title, parent_id, position, owner_id, created_at, updated_at, deleted_at, deleted_batch, public_expires_at, moderation_status)
+         SELECT id, title, parent_id, position, COALESCE(created_by, ?), created_at, updated_at, deleted_at,
+                ${deletedBatchExpr}, ${expiresExpr}, 'active'
+         FROM pages`,
+      ).run(fallback);
+      db.exec("DROP TABLE pages; ALTER TABLE pages_v3 RENAME TO pages;");
+    })();
+  }
+}
+
+// v3 migration: custom templates become private to their owner instead of being workspace-wide.
+{
+  const cols = tableColumns("page_templates");
+  if (!cols.has("owner_id") || cols.has("created_by")) {
+    const templateCount = (db.prepare("SELECT COUNT(*) AS c FROM page_templates").get() as { c: number }).c;
+    const fallback = fallbackOwnerId();
+    if (templateCount > 0 && !fallback) throw new Error("cannot migrate templates: no user exists to own legacy templates");
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE page_templates_v3 (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          title TEXT NOT NULL DEFAULT '未命名',
+          blocks_json TEXT NOT NULL,
+          owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+      db.prepare(
+        `INSERT INTO page_templates_v3 (id, name, description, title, blocks_json, owner_id, created_at, updated_at)
+         SELECT id, name, description, title, blocks_json, COALESCE(created_by, ?), created_at, updated_at
+         FROM page_templates`,
+      ).run(fallback);
+      db.exec("DROP TABLE page_templates; ALTER TABLE page_templates_v3 RENAME TO page_templates;");
+    })();
+  }
+}
+
+// Public sharing is read-only from v3 onwards. Revoke every legacy editable link immediately.
+db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?) WHERE role = 'edit' AND status = 'active'").run(
+  Date.now(),
+);
+
+db.exec(`
+DROP INDEX IF EXISTS idx_pages_list;
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_shares_page ON page_shares(page_id, role, status);
+CREATE INDEX IF NOT EXISTS idx_versions_page ON page_versions(page_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pages_owner_list ON pages(owner_id, deleted_at, position);
+CREATE INDEX IF NOT EXISTS idx_pages_owner_updated ON pages(owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_templates_owner ON page_templates(owner_id, updated_at DESC);
 `);
 
-export type Role = "owner" | "editor" | "viewer";
+db.pragma("foreign_keys = ON");
+const fkViolations = db.pragma("foreign_key_check") as Array<Record<string, unknown>>;
+if (fkViolations.length > 0) {
+  throw new Error(`SQLite foreign key check failed after migration: ${JSON.stringify(fkViolations)}`);
+}
+
+export type Role = "admin" | "member";
 export type ShareRole = "view" | "edit";
+export type PageModerationStatus = "active" | "banned";
 
 export interface UserRow {
   id: string;
@@ -139,12 +262,13 @@ export interface PageRow {
   title: string;
   parent_id: string | null;
   position: number;
-  created_by: string | null;
+  owner_id: string;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
   deleted_batch: string | null;
   public_expires_at: number | null;
+  moderation_status: PageModerationStatus;
 }
 
 export interface ShareRow {
@@ -178,7 +302,7 @@ export interface TemplateRow {
   description: string;
   title: string;
   blocks_json: string;
-  created_by: string | null;
+  owner_id: string;
   created_at: number;
   updated_at: number;
 }

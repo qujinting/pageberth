@@ -1,5 +1,5 @@
-export type Role = "owner" | "editor" | "viewer";
-export type ShareRole = "view" | "edit";
+export type Role = "admin" | "member";
+export type ShareRole = "view";
 
 export interface User {
   id: string;
@@ -16,9 +16,9 @@ export interface PageMeta {
   position: number;
   createdAt: number;
   updatedAt: number;
-  /** 文档管理员（创建者）的用户 id；不等同于工作区系统管理员。 */
-  createdBy: string | null;
-  /** 公开有效期截止时间（毫秒时间戳）；null 表示长期有效。到期后仅文档管理员可查看。 */
+  /** 文档所有者：只有该用户可以查看和编辑此私有页面。 */
+  ownerId: string;
+  /** 公开只读链接的有效期截止时间（毫秒时间戳）；null 表示长期有效。 */
   publicExpiresAt: number | null;
 }
 
@@ -31,7 +31,6 @@ export interface ShareLink {
 
 export interface SharesState {
   view: ShareLink | null;
-  edit: ShareLink | null;
 }
 
 export interface PresenceUser {
@@ -39,7 +38,7 @@ export interface PresenceUser {
   id?: string;
   name: string;
   color: string;
-  /** Browser · OS label for share guests (optional; members have no device label). */
+  /** Browser · OS label for share guests (optional; registered users have no device label). */
   device?: string;
   isSelf?: boolean;
 }

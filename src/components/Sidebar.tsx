@@ -5,11 +5,11 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
-  DatabaseBackup,
   FilePlus2,
   FileText,
   FolderInput,
   GripVertical,
+  KeyRound,
   LayoutTemplate,
   LogOut,
   Moon,
@@ -22,15 +22,15 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { errorMessage } from "../api";
 import { useAuth } from "../auth";
-import { downloadSiteBackup } from "../exporters";
 import { useToast } from "../toast";
 import type { PageMeta } from "../types";
 import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { useWorkspace } from "../workspace-context";
-import { Avatar, Logo, Modal, RoleBadge } from "./ui";
-import { colorFor } from "../utils";
+import { Avatar, Logo, Modal } from "./ui";
+import { PasswordModal } from "./PasswordModal";
+import { Select, type SelectOption } from "./Select";
+import { colorFor, ROLE_LABEL } from "../utils";
 
 interface MenuState {
   id: string;
@@ -120,17 +120,22 @@ function MovePageDialog({
   }, [target, ws.pages]);
 
   const options = React.useMemo(() => {
-    const out: { id: string; label: string }[] = [];
+    const out: { id: string; label: string; indent: number }[] = [];
     const walk = (nodes: TreeNode[], depth: number) => {
       for (const n of nodes) {
         if (blocked.has(n.page.id)) continue;
-        out.push({ id: n.page.id, label: `${"　".repeat(Math.max(0, depth))}${depth > 0 ? "↳ " : ""}${n.page.title || "未命名"}` });
+        out.push({ id: n.page.id, label: `${depth > 0 ? "↳ " : ""}${n.page.title || "未命名"}`, indent: depth });
         walk(n.children, depth + 1);
       }
     };
     walk(buildTree(ws.pages), 0);
     return out;
   }, [ws.pages, blocked]);
+
+  const selectOptions = React.useMemo<SelectOption<string>[]>(
+    () => [{ value: "__root__", label: "个人空间（顶层）" }, ...options.map((o) => ({ value: o.id, label: o.label, indent: o.indent }))],
+    [options],
+  );
 
   async function submit() {
     if (!target || busy) return;
@@ -159,14 +164,13 @@ function MovePageDialog({
       <div className="move-dialog">
         <label className="field">
           <span className="field-label">新位置</span>
-          <select className="select-input move-select" value={parentId} onChange={(e) => setParentId(e.target.value)}>
-            <option value="__root__">工作区（顶层）</option>
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            className="sd-select-full sd-select-move"
+            value={parentId}
+            options={selectOptions}
+            ariaLabel="新位置"
+            onChange={setParentId}
+          />
         </label>
         <p className="move-hint">页面会排在新位置的末尾。也可以直接在侧边栏拖动页面：拖到行的中间成为子页面，拖到上沿或下沿调整顺序。</p>
         <div className="modal-actions">
@@ -196,12 +200,12 @@ export function Sidebar({
   const location = useLocation();
   const [menu, setMenu] = React.useState<MenuState | null>(null);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [passwordOpen, setPasswordOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [collapsed, setCollapsed] = React.useState<Set<string>>(loadCollapsed);
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropTarget, setDropTarget] = React.useState<DropTarget | null>(null);
   const [moveTarget, setMoveTarget] = React.useState<PageMeta | null>(null);
-  const [backupBusy, setBackupBusy] = React.useState(false);
   const [renamesInFlight, setRenamesInFlight] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const skipBlurRef = React.useRef(false);
@@ -296,19 +300,6 @@ export function Sidebar({
     await logout();
     toast.info("已退出登录");
     navigate("/login", { replace: true });
-  };
-
-  const handleBackup = async () => {
-    if (backupBusy) return;
-    setBackupBusy(true);
-    try {
-      const filename = await downloadSiteBackup();
-      toast.success(`备份已生成并开始下载：${filename}`);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setBackupBusy(false);
-    }
   };
 
   const toggleCollapse = (id: string) => {
@@ -507,7 +498,7 @@ export function Sidebar({
   return (
     <aside className={`sidebar ${ws.sidebarOpen ? "open" : ""}`}>
       <div className="sidebar-head">
-        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label="SuperDoc 工作区首页">
+        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label="SuperDoc 个人文档首页">
           <Logo size={29} />
         </Link>
         <div className="side-head-actions">
@@ -528,8 +519,8 @@ export function Sidebar({
       <div className="workspace-chip">
         <div className="workspace-avatar">W</div>
         <div className="workspace-chip-text">
-          <strong>我的工作区</strong>
-          <span>{ws.pages.length} 个页面 · {ws.user.role === "viewer" ? "只读浏览" : "一起写点东西"}</span>
+          <strong>我的文档</strong>
+          <span>{ws.pages.length} 个页面 · 仅自己可见</span>
         </div>
       </div>
 
@@ -558,7 +549,7 @@ export function Sidebar({
         ) : ws.pages.length === 0 ? (
           <div className="side-empty">
             <p>还没有页面</p>
-            {ws.canEdit ? <span>点击右上角的 + 开始写第一页</span> : <span>等待管理员创建页面</span>}
+            <span>点击右上角的 + 开始写第一页</span>
           </div>
         ) : (
           <div className="page-list page-tree" role="tree">
@@ -579,16 +570,10 @@ export function Sidebar({
       )}
 
       <div className="sidebar-foot">
-        {ws.user.role === "owner" && (
+        {ws.user.role === "admin" && (
           <button type="button" className="side-tool-btn" onClick={onOpenMembers}>
             <Users size={16} />
-            <span>成员管理</span>
-          </button>
-        )}
-        {ws.user.role === "owner" && (
-          <button type="button" className="side-tool-btn" onClick={() => void handleBackup()} disabled={backupBusy}>
-            <DatabaseBackup size={16} />
-            <span>{backupBusy ? "正在备份…" : "下载完整备份"}</span>
+            <span>用户管理</span>
           </button>
         )}
         {ws.canEdit && (
@@ -601,8 +586,17 @@ export function Sidebar({
           <Avatar name={ws.user.name} color={colorFor(ws.user.id)} size={32} />
           <div className="side-user-text">
             <strong>{ws.user.name}</strong>
-            <RoleBadge role={ws.user.role} />
+            <span className={`side-user-role role-${ws.user.role}`}>{ROLE_LABEL[ws.user.role] || ws.user.role}</span>
           </div>
+          <button
+            type="button"
+            className="icon-btn ghost"
+            title="修改密码"
+            aria-label="修改密码"
+            onClick={() => setPasswordOpen(true)}
+          >
+            <KeyRound size={15} />
+          </button>
           <button type="button" className="icon-btn ghost" title="退出登录" aria-label="退出登录" onClick={() => void handleLogout()}>
             <LogOut size={16} />
           </button>
@@ -655,6 +649,7 @@ export function Sidebar({
           document.body,
         )}
       <MovePageDialog target={moveTarget} onClose={() => setMoveTarget(null)} />
+      <PasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </aside>
   );
 }

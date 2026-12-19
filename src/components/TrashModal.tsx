@@ -22,7 +22,6 @@ function formatDeletedAt(ts: number): string {
 export function TrashModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ws = useWorkspace();
   const toast = useToast();
-  const isOwner = ws.user.role === "owner";
   const [items, setItems] = React.useState<TrashItem[]>([]);
   const [retentionDays, setRetentionDays] = React.useState(30);
   const [loading, setLoading] = React.useState(false);
@@ -107,7 +106,7 @@ export function TrashModal({ open, onClose }: { open: boolean; onClose: () => vo
         subtitle={
           retentionDays > 0
             ? `删除的页面会在这里保留 ${retentionDays} 天，到期自动彻底清除；期间可以随时恢复。`
-            : "删除的页面会保留在这里，直到管理员彻底删除。"
+            : "删除的页面会保留在这里，直到你彻底删除。"
         }
         width={620}
       >
@@ -141,23 +140,21 @@ export function TrashModal({ open, onClose }: { open: boolean; onClose: () => vo
                   <button type="button" className="btn btn-secondary btn-sm" disabled={busyId === item.id} onClick={() => void restore(item)}>
                     <RotateCcw size={14} /> {busyId === item.id ? "恢复中…" : "恢复"}
                   </button>
-                  {isOwner && (
-                    <button
-                      type="button"
-                      className="icon-btn ghost danger-icon"
-                      title="彻底删除"
-                      aria-label="彻底删除"
-                      onClick={() => setPurgeTarget(item)}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="icon-btn ghost danger-icon"
+                    title="彻底删除"
+                    aria-label="彻底删除"
+                    onClick={() => setPurgeTarget(item)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )}
-        {isOwner && items.length > 0 && (
+        {items.length > 0 && (
           <div className="trash-foot">
             <span>彻底删除后，页面内容、历史版本和仅由这些页面使用的图片将永久移除。</span>
             <button type="button" className="text-btn danger" onClick={() => setConfirmEmpty(true)}>

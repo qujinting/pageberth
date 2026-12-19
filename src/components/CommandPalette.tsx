@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import {
   Clock3,
   CornerDownLeft,
-  DatabaseBackup,
   FileText,
   FolderOpen,
   Plus,
@@ -13,8 +12,6 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
-import { downloadSiteBackup } from "../exporters";
-import { useToast } from "../toast";
 import type { PageMeta } from "../types";
 import { formatRelative } from "../utils";
 import { useWorkspace } from "../workspace-context";
@@ -34,7 +31,7 @@ interface PaletteItem {
   key: string;
   kind: "page" | "action";
   pageId?: string;
-  action?: "new" | "trash" | "backup";
+  action?: "new" | "trash";
   title: string;
   path?: string;
   snippet?: string;
@@ -83,7 +80,6 @@ function pathOf(pages: PageMeta[], parentId: string | null | undefined): string 
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ws = useWorkspace();
-  const toast = useToast();
   const navigate = useNavigate();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -134,20 +130,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         path: "查看或恢复最近删除的页面",
         icon: <Trash2 size={17} />,
       },
-      ...(ws.user.role === "owner"
-        ? [
-            {
-              key: "action-backup",
-              kind: "action" as const,
-              action: "backup" as const,
-              title: "下载完整备份",
-              path: "生成并下载整个工作区的 SQLite 备份",
-              icon: <DatabaseBackup size={17} />,
-            },
-          ]
-        : []),
     ];
-  }, [ws.canEdit, ws.user.role]);
+  }, [ws.canEdit]);
 
   const resultItems: PaletteItem[] = React.useMemo(
     () =>
@@ -255,11 +239,6 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     } else if (item.action === "trash") {
       onClose();
       ws.openTrashModal();
-    } else if (item.action === "backup") {
-      onClose();
-      void downloadSiteBackup()
-        .then((filename) => toast.success(`备份已生成并开始下载：${filename}`))
-        .catch((err) => toast.error(errorMessage(err)));
     }
   }
 
@@ -380,7 +359,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               )}
               {recentItems.length === 0 && actionItems.length === 0 && (
                 <div className="cmdk-state">
-                  <FolderOpen size={20} /> 工作区里还没有页面
+                  <FolderOpen size={20} /> 还没有自己的页面
                 </div>
               )}
             </>

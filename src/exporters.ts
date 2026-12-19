@@ -188,23 +188,3 @@ export function buildJsonExport(api: DocEditorApi, title: string, mode: "member"
     2,
   );
 }
-
-export async function downloadSiteBackup(): Promise<string> {
-  const res = await fetch("/api/backup", { credentials: "same-origin", headers: { Accept: "application/vnd.sqlite3, application/json" } });
-  if (!res.ok) {
-    let msg = "生成备份失败，请稍后再试";
-    try {
-      const data = await res.json();
-      if (data?.message) msg = data.message;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
-  }
-  const blob = await res.blob();
-  const cd = res.headers.get("content-disposition") || "";
-  const match = /filename\*?=(?:UTF-8''|")?([^";]+)"?/i.exec(cd);
-  const filename = match ? decodeURIComponent(match[1]) : `superdoc-backup-${Date.now()}.sqlite`;
-  downloadBlob(filename, blob);
-  return filename;
-}

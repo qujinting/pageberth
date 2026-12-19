@@ -87,7 +87,6 @@ export default function PageView() {
   const [saveTemplateOpen, setSaveTemplateOpen] = React.useState(false);
   const [isOnline, setIsOnline] = React.useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [connectionInterrupted, setConnectionInterrupted] = React.useState(false);
-  const [accessExpired, setAccessExpired] = React.useState(false);
 
   const editorApiRef = React.useRef<DocEditorApi | null>(null);
   const templateAppliedRef = React.useRef(false);
@@ -156,7 +155,6 @@ export default function PageView() {
     setPage(null);
     setTitleSaveState("saved");
     setBodySaveState("saved");
-    setAccessExpired(false);
     updatedAtRef.current = 0;
     bodyDirtyRef.current = false;
     setBodyPendingSave(false);
@@ -203,8 +201,6 @@ export default function PageView() {
         setLoading(false);
         if (err instanceof ApiError && err.status === 401) {
           void refreshAuth();
-        } else if (err instanceof ApiError && err.code === "PUBLIC_EXPIRED") {
-          setAccessExpired(true);
         } else {
           setLoadError(errorMessage(err));
         }
@@ -693,34 +689,6 @@ export default function PageView() {
     return chain;
   }, [ws.pages, page, pageId]);
 
-  // 非文档管理员打开着即将到期的页面时，本地准时收起正文；文档管理员（页面创建者）不受限制。
-  // 这里必须按 createdBy 判断，不能按全局 owner 角色判断：系统管理员也会被到期规则挡在外面。
-  React.useEffect(() => {
-    if (!page || page.createdBy === ws.user.id) return;
-    const deadline = page.publicExpiresAt;
-    if (deadline === null || deadline === undefined) {
-      setAccessExpired(false);
-      return;
-    }
-    let cancelled = false;
-    let timer: number | null = null;
-    const check = () => {
-      if (cancelled) return;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        setAccessExpired(true);
-        return;
-      }
-      setAccessExpired(false);
-      timer = window.setTimeout(check, Math.min(remaining + 25, 2_147_483_647));
-    };
-    check();
-    return () => {
-      cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [page?.publicExpiresAt, page?.id, ws.user.role]);
-
   const children = React.useMemo(
     () =>
       ws.pages
@@ -728,26 +696,6 @@ export default function PageView() {
         .sort((a, b) => a.position - b.position || a.createdAt - b.createdAt),
     [ws.pages, pageId],
   );
-
-  if (accessExpired) {
-    return (
-      <div className="page-view">
-        <div className="page-scroll">
-          <div className="page-error page-expired" role="alert">
-            <span className="page-error-icon">
-              <Lock size={28} />
-            </span>
-            <span className="page-expired-kicker">PUBLIC ACCESS ENDED</span>
-            <h2>公开有效期已结束</h2>
-            <p>这份文档目前仅文档管理员可以查看。如需继续访问，请联系文档管理员重新设置有效期或关闭有效期。</p>
-            <button type="button" className="btn btn-primary" onClick={() => navigate("/app")}>
-              <ArrowLeft size={16} /> 返回工作区
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="page-view">
@@ -757,7 +705,7 @@ export default function PageView() {
             <Menu size={20} />
           </button>
           <button type="button" className="crumb-link" onClick={() => navigate("/app")}>
-            工作区
+            我的文档
           </button>
           {breadcrumbs.map((b) => (
             <React.Fragment key={b.id}>
@@ -900,7 +848,7 @@ export default function PageView() {
                       </span>
                       <span className="export-menu-text">
                         <strong>保存为模板…</strong>
-                        <small>把当前页面存为团队模板，新建页面时一键复用</small>
+                        <small>把当前页面存为个人模板，新建页面时一键复用</small>
                       </span>
                     </button>
                   </>
@@ -908,7 +856,7 @@ export default function PageView() {
               </div>
             )}
           </div>
-          {page && page.createdBy === ws.user.id && (
+          {page && (
             <button type="button" className="btn btn-share" onClick={() => setShareOpen(true)}>
               <Share2 size={15} /> 分享
             </button>
@@ -966,7 +914,7 @@ export default function PageView() {
             <h2>打不开这个页面</h2>
             <p>{loadError || "页面不存在或已被删除。"}</p>
             <button type="button" className="btn btn-primary" onClick={() => navigate("/app")}>
-              <ArrowLeft size={16} /> 返回工作区
+              <ArrowLeft size={16} /> 返回我的文档
             </button>
           </div>
         ) : (
@@ -1039,10 +987,6 @@ export default function PageView() {
                 onStored={handleStored}
                 onRemotePage={handleRemotePage}
                 onAuthError={(reason) => {
-                  if (String(reason || "").includes("PUBLIC_EXPIRED")) {
-                    setAccessExpired(true);
-                    return;
-                  }
                   setCollabError("auth");
                   void refreshAuth();
                 }}

@@ -7,7 +7,6 @@ import {
   FileText,
   Image as ImageIcon,
   LayoutTemplate,
-  Lock,
   Menu,
   Plus,
   Search,
@@ -39,7 +38,7 @@ export default function WorkspaceHome() {
           <button type="button" className="icon-btn ghost mobile-menu-btn" onClick={ws.openSidebar} aria-label="打开页面列表">
             <Menu size={20} />
           </button>
-          <span className="home-crumb">工作区</span>
+          <span className="home-crumb">我的文档</span>
         </div>
         <button type="button" className="home-search-trigger" onClick={ws.openCommandPalette} aria-label="搜索页面标题和正文">
           <Search size={15} />
@@ -56,24 +55,16 @@ export default function WorkspaceHome() {
                 {greeting(hour)}，{ws.user.name}
               </h1>
               <p>
-                {ws.canEdit
-                  ? "新的一页已经为你备好。写下一个想法，或者继续上次没写完的内容。"
-                  : "这里是团队共同书写的地方。你可以浏览并阅读工作区里的所有页面。"}
+                这里是你的个人文档空间。只有你自己能看到这些内容；需要给别人看时，可以为单页开启只读分享。
               </p>
-              {ws.canEdit ? (
-                <div className="home-hero-actions">
-                  <button type="button" className="btn btn-primary btn-lg" onClick={() => void ws.createPage()}>
-                    <Plus size={18} /> 新建一页
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-lg" onClick={() => ws.openTemplatePicker()}>
-                    <LayoutTemplate size={18} /> 从模板新建
-                  </button>
-                </div>
-              ) : (
-                <div className="viewer-note">
-                  <Lock size={15} /> 你当前是只读成员，如需编辑页面，请联系管理员调整角色。
-                </div>
-              )}
+              <div className="home-hero-actions">
+                <button type="button" className="btn btn-primary btn-lg" onClick={() => void ws.createPage()}>
+                  <Plus size={18} /> 新建一页
+                </button>
+                <button type="button" className="btn btn-secondary btn-lg" onClick={() => ws.openTemplatePicker()}>
+                  <LayoutTemplate size={18} /> 从模板新建
+                </button>
+              </div>
             </div>
             <div className="home-user-card">
               <Avatar name={ws.user.name} color={colorFor(ws.user.id)} size={44} />
@@ -81,7 +72,7 @@ export default function WorkspaceHome() {
                 <strong>{ws.user.name}</strong>
                 <span>{ws.user.email}</span>
               </div>
-              <span className={`home-user-dot ${ws.canEdit ? "online" : ""}`} />
+              <span className="home-user-dot online" />
             </div>
           </section>
 
@@ -105,17 +96,15 @@ export default function WorkspaceHome() {
                   <FileText size={30} />
                 </div>
                 <h3>这里还是一张白纸</h3>
-                <p>{ws.canEdit ? "创建第一页，把脑海里的想法落下来。" : "管理员还没有创建页面，稍后再来看看。"}</p>
-                {ws.canEdit && (
-                  <div className="home-empty-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => void ws.createPage()}>
-                      <Plus size={16} /> 新建页面
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => ws.openTemplatePicker()}>
-                      <LayoutTemplate size={16} /> 从模板新建
-                    </button>
-                  </div>
-                )}
+                <p>创建第一页，把脑海里的想法落下来。</p>
+                <div className="home-empty-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void ws.createPage()}>
+                    <Plus size={16} /> 新建页面
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => ws.openTemplatePicker()}>
+                    <LayoutTemplate size={16} /> 从模板新建
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="home-cards">
@@ -152,8 +141,8 @@ export default function WorkspaceHome() {
                 <Users size={18} />
               </span>
               <div>
-                <strong>一起写，实时可见</strong>
-                <p>光标和在线伙伴会出现在页面上，修改即时同步。</p>
+                <strong>自动保存，随时续写</strong>
+                <p>修改会实时保存到你的个人空间，打开只读链接的访客也能看到更新。</p>
               </div>
             </div>
             <div className="home-tip">

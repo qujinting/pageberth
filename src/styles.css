@@ -433,18 +433,19 @@ textarea::selection {
   border-radius: 99px;
   font-size: 10.5px;
   font-weight: 700;
+  line-height: 1;
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
-.role-badge.role-owner {
+.role-badge.role-admin {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.role-badge.role-editor {
+.role-badge.role-member {
   background: var(--green-soft);
   color: var(--green-text);
 }
-.role-badge.role-viewer {
+.role-badge.role-view {
   background: var(--bg-hover);
   color: var(--text-2);
 }
@@ -545,27 +546,156 @@ textarea::selection {
   color: var(--text);
   background: var(--bg-hover);
 }
-.select-input {
+/* Unified custom select: trigger, menu and options all use the app's own visual layer
+   (no native <select> popup mixed with custom styling). */
+.sd-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  color: var(--text);
+}
+.sd-select-trigger {
+  width: 100%;
   height: 36px;
-  padding: 0 28px 0 11px;
-  border-radius: 8px;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 9px 0 11px;
   border: 1px solid var(--line-strong);
-  background-color: var(--bg-elevated);
+  border-radius: 8px;
+  background: var(--bg-elevated);
   color: var(--text);
   font-size: 13px;
   font-weight: 550;
+  line-height: 1;
+  text-align: left;
   outline: none;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239b9489' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
-.select-input:focus {
+.sd-select-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--line-strong) 55%, var(--text-3));
+}
+.sd-select-trigger:focus-visible,
+.sd-select.is-open .sd-select-trigger {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.select-input-sm {
-  height: 36px;
+.sd-select.is-open .sd-select-trigger {
+  background: var(--bg-elevated);
+}
+.sd-select-trigger:disabled,
+.sd-select.is-disabled .sd-select-trigger {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sd-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-select-value.is-placeholder {
+  color: var(--text-3);
+}
+.sd-select-caret {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+.sd-select.is-open .sd-select-caret {
+  color: var(--accent-text);
+  transform: rotate(180deg);
+}
+.sd-select-menu {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: fadeIn 0.12s ease;
+  scrollbar-width: thin;
+}
+.sd-select-option {
+  width: 100%;
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.sd-select-option:hover:not(:disabled),
+.sd-select-option.is-active {
+  background: var(--bg-hover);
+}
+.sd-select-option.is-selected {
+  background: var(--accent-softer);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.sd-select-option.is-selected.is-active {
+  background: var(--accent-soft);
+}
+.sd-select-option:disabled,
+.sd-select-option[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sd-select-option-mark {
+  flex: none;
+  width: 15px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+}
+.sd-select-option-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sd-select-option-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sd-select-option-desc {
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 450;
+  line-height: 1.45;
+}
+.sd-select-option.is-selected .sd-select-option-desc {
+  color: color-mix(in srgb, var(--accent-text) 72%, var(--text-3));
+}
+.sd-select-full {
+  width: 100%;
+  display: flex;
+}
+.sd-select-full .sd-select-trigger {
   width: 100%;
 }
 .form-error {
@@ -2072,8 +2202,8 @@ html[data-theme="dark"] .workspace-avatar {
 .side-user {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 4px 4px 6px;
+  gap: 8px;
+  padding: 8px 2px 4px;
   border-radius: 10px;
 }
 .side-user-text {
@@ -2092,6 +2222,22 @@ html[data-theme="dark"] .workspace-avatar {
   font-size: 13px;
   font-weight: 650;
   color: var(--text);
+}
+.side-user-role {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+.side-user-role.role-admin {
+  color: var(--accent-text);
+}
+.side-user-role.role-member {
+  color: var(--green-text);
 }
 .page-menu {
   position: fixed;
@@ -2138,9 +2284,8 @@ html[data-theme="dark"] .workspace-avatar {
   flex-direction: column;
   gap: 12px;
 }
-.move-select {
+.sd-select-move .sd-select-trigger {
   height: 42px;
-  width: 100%;
 }
 .move-hint {
   margin: 0;
@@ -2482,11 +2627,13 @@ a.home-card:hover .home-card-arrow {
 .member-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   max-height: 300px;
   overflow-y: auto;
-  margin: 0 -6px;
-  padding: 0 6px;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  margin: 0 -10px;
+  padding: 0;
 }
 .member-block {
   border-radius: 12px;
@@ -2495,8 +2642,9 @@ a.home-card:hover .home-card-arrow {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 9px 8px;
-  border-radius: 12px;
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
   transition: background 0.14s ease;
 }
 .member-row:hover {
@@ -2545,42 +2693,35 @@ a.home-card:hover .home-card-arrow {
   gap: 3px;
   flex: none;
 }
-.role-select {
-  height: 32px;
+.sd-select-role {
   width: 106px;
-  font-size: 12.5px;
+  flex: none;
   margin-right: 3px;
 }
-.member-self-hint {
-  padding: 0 10px 6px 55px;
-  font-size: 11.5px;
-  color: var(--text-3);
-  margin-top: -4px;
+.sd-select-role .sd-select-trigger {
+  height: 32px;
+  gap: 4px;
+  padding: 0 7px 0 10px;
+  font-size: 12.5px;
 }
-.reset-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 8px 10px 55px;
-}
-.reset-row .text-input {
-  flex: 1;
-  min-width: 0;
+.sd-select-role .sd-select-caret {
+  width: 13px;
+  height: 13px;
 }
 .member-add {
-  margin-top: 16px;
-  padding-top: 18px;
+  margin-top: 14px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 .member-add-head {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 11px;
 }
 .member-add-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2592,16 +2733,17 @@ a.home-card:hover .home-card-arrow {
   margin: 0;
   font-size: 14.5px;
   font-weight: 700;
+  line-height: 1.35;
   color: var(--text);
 }
 .member-add-head p {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--text-2);
 }
 .member-add-form {
-  margin-top: 15px;
+  margin-top: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2614,14 +2756,9 @@ a.home-card:hover .home-card-arrow {
 .member-add-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 2px;
-}
-.member-add-hint {
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.5;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 /* ───────────────────────── share modal ───────────────────────── */
@@ -6845,13 +6982,6 @@ html[data-theme="dark"] .cmdk-backdrop {
     width: 100%;
     padding-left: 47px;
     justify-content: flex-end;
-  }
-  .member-self-hint {
-    padding-left: 55px;
-  }
-  .reset-row {
-    padding-left: 8px;
-    flex-wrap: wrap;
   }
   .member-add-foot {
     flex-direction: column;

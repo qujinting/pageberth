@@ -7,7 +7,12 @@ import * as Y from "yjs";
 function walk(node: any, out: string[]): void {
   if (!node) return;
   if (node instanceof Y.XmlText) {
-    const s = node.toString();
+    // toDelta() yields the actual text for each run; XmlText.toString() may include formatting
+    // tags such as <bold>…</bold>, which do not belong in the searchable plain text.
+    let s = "";
+    for (const op of node.toDelta() as { insert?: unknown }[]) {
+      if (typeof op.insert === "string") s += op.insert;
+    }
     if (s) out.push(s);
     return;
   }

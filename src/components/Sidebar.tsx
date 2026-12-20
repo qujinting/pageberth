@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowDown,
   ArrowUp,
+  Bot,
   ChevronRight,
   FilePlus2,
   FileText,
@@ -29,6 +30,7 @@ import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { useWorkspace } from "../workspace-context";
 import { Avatar, Logo, Modal } from "./ui";
 import { PasswordModal } from "./PasswordModal";
+import { AiConnectionsModal } from "./AiConnectionsModal";
 import { Select, type SelectOption } from "./Select";
 import { colorFor, ROLE_LABEL } from "../utils";
 
@@ -201,6 +203,7 @@ export function Sidebar({
   const [menu, setMenu] = React.useState<MenuState | null>(null);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [passwordOpen, setPasswordOpen] = React.useState(false);
+  const [aiConnectionsOpen, setAiConnectionsOpen] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [collapsed, setCollapsed] = React.useState<Set<string>>(loadCollapsed);
   const [dragId, setDragId] = React.useState<string | null>(null);
@@ -582,6 +585,10 @@ export function Sidebar({
             <span>回收站</span>
           </button>
         )}
+        <button type="button" className="side-tool-btn" onClick={() => setAiConnectionsOpen(true)}>
+          <Bot size={16} />
+          <span>AI 连接</span>
+        </button>
         <div className="side-user">
           <Avatar name={ws.user.name} color={colorFor(ws.user.id)} size={32} />
           <div className="side-user-text">
@@ -650,6 +657,7 @@ export function Sidebar({
         )}
       <MovePageDialog target={moveTarget} onClose={() => setMoveTarget(null)} />
       <PasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+      <AiConnectionsModal open={aiConnectionsOpen} onClose={() => setAiConnectionsOpen(false)} />
     </aside>
   );
 }

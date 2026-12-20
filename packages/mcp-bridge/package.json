@@ -1,0 +1,22 @@
+{
+  "name": "superdoc-selfhost-mcp",
+  "version": "0.1.0",
+  "description": "Local stdio MCP bridge for a self-hosted SuperDoc instance, with browser OAuth login.",
+  "type": "module",
+  "bin": {
+    "superdoc-mcp": "bin/superdoc-mcp.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0"
+  },
+  "license": "UNLICENSED"
+}

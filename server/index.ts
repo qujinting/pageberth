@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import multipart from "@fastify/multipart";
+import formbody from "@fastify/formbody";
 import fastifyStatic from "@fastify/static";
 import fs from "node:fs";
 import path from "node:path";
@@ -51,6 +52,8 @@ import {
   PUBLIC_EXPIRED_CODE,
   PUBLIC_EXPIRED_MESSAGE,
 } from "./publicValidity";
+import { registerOAuth, revokeAllUserOAuthTokens } from "./mcp/oauth";
+import { closeMcp, registerMcp } from "./mcp/routes";
 
 class HttpError extends Error {
   constructor(
@@ -73,6 +76,7 @@ const app = Fastify({
 await app.register(multipart, {
   limits: { fileSize: config.maxUploadBytes, files: 1, fields: 8, parts: 12 },
 });
+await app.register(formbody);
 
 app.addHook("preHandler", async (req, reply) => {
   if (req.method !== "GET" && req.method !== "HEAD" && badOrigin(req.raw)) {
@@ -110,6 +114,9 @@ app.setErrorHandler((err: any, req, reply) => {
   req.log.error(err);
   return reply.code(500).send({ error: "INTERNAL_ERROR", message: "服务暂时出了点状况，请稍后再试" });
 });
+
+registerOAuth(app);
+registerMcp(app);
 
 // ───────────────────────── helpers ─────────────────────────
 
@@ -716,6 +723,7 @@ app.patch("/api/auth/me", async (req, reply) => {
     db.prepare("UPDATE users SET name = ?, password_hash = ?, updated_at = ? WHERE id = ?").run(name, newHash, now(), user.id);
     const current = parseCookies(req.headers.cookie).sd_session;
     db.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").run(user.id, sha256Hex(current || ""));
+    revokeAllUserOAuthTokens(user.id);
   } else {
     db.prepare("UPDATE users SET name = ?, updated_at = ? WHERE id = ?").run(name, now(), user.id);
   }
@@ -1577,6 +1585,11 @@ async function shutdown(signal: string) {
   shuttingDown = true;
   stopDiagnostics();
   app.log.info(`Shutting down (${signal})…`);
+  try {
+    await closeMcp();
+  } catch {
+    /* ignore */
+  }
   try {
     await app.close();
   } catch {

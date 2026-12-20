@@ -11,6 +11,9 @@ export default defineConfig({
     },
     proxy: {
       "/api": { target: "http://127.0.0.1:3100", changeOrigin: false },
+      "/oauth": { target: "http://127.0.0.1:3100", changeOrigin: false },
+      "/mcp": { target: "http://127.0.0.1:3100", changeOrigin: false },
+      "/.well-known": { target: "http://127.0.0.1:3100", changeOrigin: false },
       "/collab": { target: "ws://127.0.0.1:3100", ws: true, changeOrigin: false },
       "^/s/[^/]+/api": { target: "http://127.0.0.1:3100", changeOrigin: false },
       "^/s/[^/]+/collab": { target: "ws://127.0.0.1:3100", ws: true, changeOrigin: false },

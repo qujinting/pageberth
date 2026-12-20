@@ -37,6 +37,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       # 留空时 entrypoint 首次启动生成随机密钥并保存到数据卷 .app-secret。
       APP_SECRET: ${APP_SECRET:-}
+      # 自托管 MCP 端点默认开启，所有工具调用都需要用户在浏览器授权后签发的 OAuth 令牌。
+      MCP_ENABLED: ${MCP_ENABLED:-true}
       # 图片存储：local（默认，写数据卷）| oss（阿里云 OSS 私有桶）
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       OSS_REGION: ${OSS_REGION:-oss-cn-qingdao}

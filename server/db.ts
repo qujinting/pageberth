@@ -106,6 +106,44 @@ CREATE TABLE IF NOT EXISTS page_templates (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  client_name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+  grant_types TEXT NOT NULL DEFAULT '["authorization_code","refresh_token"]',
+  response_types TEXT NOT NULL DEFAULT '["code"]',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  redirect_uri TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('access','refresh')),
+  grant_id TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NULL,
+  revoked_at INTEGER NULL
+);
 `;
 
 db.exec(INITIAL_SCHEMA);
@@ -235,6 +273,10 @@ CREATE INDEX IF NOT EXISTS idx_versions_page ON page_versions(page_id, created_a
 CREATE INDEX IF NOT EXISTS idx_pages_owner_list ON pages(owner_id, deleted_at, position);
 CREATE INDEX IF NOT EXISTS idx_pages_owner_updated ON pages(owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_templates_owner ON page_templates(owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON oauth_codes(expires_at);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_hash ON oauth_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client ON oauth_tokens(user_id, client_id);
 `);
 
 db.pragma("foreign_keys = ON");

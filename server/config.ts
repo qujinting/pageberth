@@ -68,6 +68,9 @@ export const config = {
   },
   maxUploadBytes: 10 * 1024 * 1024,
   sessionDays: 30,
+  // OAuth-protected MCP endpoint. Enabled by default because every tool call still requires
+  // a user-authorized bearer token; operators can turn the endpoint off for hardened installs.
+  mcpEnabled: process.env.MCP_ENABLED !== "false" && process.env.MCP_ENABLED !== "0",
   trashRetentionDays: Math.max(0, Number(process.env.TRASH_RETENTION_DAYS ?? 30) || 0),
   versionIntervalMs:
     process.env.VERSION_INTERVAL_MS !== undefined ? Math.max(0, Number(process.env.VERSION_INTERVAL_MS) || 0) : 5 * 60 * 1000,

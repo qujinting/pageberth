@@ -14,7 +14,7 @@ import {
 
 export const MCP_SCOPES = ["docs.read", "docs.create"] as const;
 export const DEFAULT_MCP_SCOPE = MCP_SCOPES.join(" ");
-export const BUILTIN_BRIDGE_CLIENT_ID = "superdoc-mcp-bridge";
+export const BUILTIN_BRIDGE_CLIENT_ID = "pageberth-mcp-bridge";
 
 const ACCESS_TTL_MS = 60 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -35,7 +35,7 @@ interface OAuthClient {
 
 const VIRTUAL_BRIDGE_CLIENT: OAuthClient = {
   client_id: BUILTIN_BRIDGE_CLIENT_ID,
-  client_name: "SuperDoc 本地 MCP 连接器",
+  client_name: "存念本地 MCP 连接器",
   redirect_uris: [],
   token_endpoint_auth_method: "none",
   grant_types: ["authorization_code", "refresh_token"],
@@ -122,7 +122,7 @@ const PAGE_STYLE = `
 `;
 
 function page(title: string, body: string): string {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · SuperDoc</title><style>${PAGE_STYLE}</style></head><body><main><div class="brand"><i></i>SuperDoc</div>${body}</main></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 存念</title><style>${PAGE_STYLE}</style></head><body><main><div class="brand"><i></i>存念</div>${body}</main></body></html>`;
 }
 
 function htmlError(reply: FastifyReply, status: number, title: string, message: string) {
@@ -179,7 +179,7 @@ function authorizeError(p: AuthorizeParams): { status: number; title: string; me
     return { status: 400, title: "授权请求无效", message: "需要有效的 PKCE code_challenge，且 code_challenge_method 必须为 S256。" };
   }
   if (p.resource !== mcpResourceUrl()) {
-    return { status: 400, title: "资源地址不匹配", message: "授权请求中的 resource 与当前 SuperDoc 实例不一致。" };
+    return { status: 400, title: "资源地址不匹配", message: "授权请求中的 resource 与当前存念实例不一致。" };
   }
   if (p.state !== undefined && p.state.length > 1024) return { status: 400, title: "授权请求无效", message: "state 过长。" };
   return null;
@@ -210,7 +210,7 @@ function hiddenParams(p: AuthorizeParams): string {
 function loginPage(returnTo: string, error = "", email = ""): string {
   return page(
     "登录后继续授权",
-    `<h1>登录 SuperDoc</h1><p class="muted">授权前需要确认你的账号。登录只发生在当前 SuperDoc 实例。</p>
+    `<h1>登录存念</h1><p class="muted">授权前需要确认你的账号。登录只发生在当前存念实例。</p>
      ${error ? `<div class="error">${escapeHtml(error)}</div>` : ""}
      <form method="post" action="/oauth/login">
        <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
@@ -226,7 +226,7 @@ function scopeDescription(scope: string): string {
     case "docs.read":
       return "读取你可读的文档列表、搜索标题与正文、读取文档内容，以及读取模板和写作规范。";
     case "docs.create":
-      return "以你的身份创建新的 SuperDoc 原生页面。不会修改、移动或删除已有页面。";
+      return "以你的身份创建新的存念原生页面。不会修改、移动或删除已有页面。";
     default:
       return scope;
   }
@@ -235,13 +235,13 @@ function scopeDescription(scope: string): string {
 function consentPage(client: OAuthClient, user: UserRow, p: AuthorizeParams): string {
   const scopes = p.scope.split(/\s+/).filter(Boolean);
   return page(
-    "授权访问 SuperDoc",
-    `<h1>允许「${escapeHtml(client.client_name)}」访问你的 SuperDoc？</h1>
+    "授权访问存念",
+    `<h1>允许「${escapeHtml(client.client_name)}」访问你的存念？</h1>
      <p class="muted">当前账号：${escapeHtml(user.name)}（${escapeHtml(user.email)}）</p>
      <div class="app">${escapeHtml(client.client_name)}</div>
      <p>允许后，它将能够：</p>
      <ul class="scopes">${scopes.map((s) => `<li>${escapeHtml(scopeDescription(s))}</li>`).join("")}</ul>
-     <p class="muted">授权绑定到当前 SuperDoc 实例。你可以随时在 SuperDoc 的「AI 连接」中查看并撤销。管理员也无法看到其他用户的私有文档。</p>
+     <p class="muted">授权绑定到当前存念实例。你可以随时在存念的「AI 连接」中查看并撤销。管理员也无法看到其他用户的私有文档。</p>
      <form method="post" action="/oauth/authorize/decision">
        ${hiddenParams(p)}
        <div class="actions">
@@ -379,7 +379,7 @@ export function registerOAuth(app: FastifyInstance): void {
     authorization_servers: [config.publicOrigin],
     scopes_supported: [...MCP_SCOPES],
     bearer_methods_supported: ["header"],
-    resource_name: "SuperDoc MCP",
+    resource_name: "存念 MCP",
   });
 
   for (const path of [
@@ -604,7 +604,7 @@ export function registerOAuth(app: FastifyInstance): void {
     const rows = db
       .prepare(
         `SELECT t.client_id, t.scope, t.created_at, t.last_used_at, t.grant_id,
-                COALESCE(c.client_name, CASE WHEN t.client_id = ? THEN 'SuperDoc 本地 MCP 连接器' ELSE t.client_id END) AS client_name
+                COALESCE(c.client_name, CASE WHEN t.client_id = ? THEN '存念本地 MCP 连接器' ELSE t.client_id END) AS client_name
          FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id
          WHERE t.user_id = ? AND t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?
          ORDER BY t.created_at ASC`,

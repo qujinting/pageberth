@@ -1,4 +1,4 @@
-# SuperDoc 自托管 Compose 编排（单应用 + 内置备份守卫）
+# 存念自托管 Compose 编排（单应用 + 内置备份守卫）
 #
 #   cd deploy/docker
 #   cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
@@ -6,11 +6,11 @@
 #
 # 详细说明见 docs/自部署指南.md。
 
-name: superdoc
+name: pageberth
 
 services:
   app:
-    image: ${SUPERDOC_IMAGE:-superdoc:local}
+    image: ${PAGEBERTH_IMAGE:-pageberth:local}
     # 只有 app 声明 build：backup 复用同一个镜像标签，避免 Compose 把同一份镜像并行构建两次
     # （小内存服务器上会白白多出一份构建峰值）。
     build:
@@ -23,8 +23,8 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      # 宿主机监听地址与端口。前面套 Nginx/Caddy 时把 SUPERDOC_BIND 设为 127.0.0.1。
-      - "${SUPERDOC_BIND:-0.0.0.0}:${SUPERDOC_PORT:-3100}:3100"
+      # 宿主机监听地址与端口。前面套 Nginx/Caddy 时把 PAGEBERTH_BIND 设为 127.0.0.1。
+      - "${PAGEBERTH_BIND:-0.0.0.0}:${PAGEBERTH_PORT:-3100}:3100"
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -52,7 +52,7 @@ services:
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       DIAG_ENABLED: ${DIAG_ENABLED:-1}
     volumes:
-      - superdoc-data:/app/data
+      - pageberth-data:/app/data
     logging:
       driver: json-file
       options:
@@ -64,7 +64,7 @@ services:
   # 启动 60 秒后做第一次 WAL 一致的在线备份（SQLite backup API + integrity_check），
   # 之后默认每 24 小时一次，按 BACKUP_KEEP 自动清理旧的自动备份。
   backup:
-    image: ${SUPERDOC_IMAGE:-superdoc:local}
+    image: ${PAGEBERTH_IMAGE:-pageberth:local}
     restart: unless-stopped
     init: true
     # backup 与 app 共用同一镜像，因此会继承镜像里的 HEALTHCHECK（探测 3100 端口的应用健康接口）。
@@ -83,9 +83,9 @@ services:
     command:
       - sh
       - -c
-      - 'sleep "$$BOOT_DELAY_SECONDS"; while true; do node server-dist/backup.js || echo "[superdoc-backup] backup attempt failed; retrying in $$BACKUP_INTERVAL_SECONDS s" >&2; sleep "$$BACKUP_INTERVAL_SECONDS"; done'
+      - 'sleep "$$BOOT_DELAY_SECONDS"; while true; do node server-dist/backup.js || echo "[pageberth-backup] backup attempt failed; retrying in $$BACKUP_INTERVAL_SECONDS s" >&2; sleep "$$BACKUP_INTERVAL_SECONDS"; done'
     volumes:
-      - superdoc-data:/app/data
+      - pageberth-data:/app/data
     logging:
       driver: json-file
       options:
@@ -93,6 +93,6 @@ services:
         max-file: "2"
 
 volumes:
-  superdoc-data:
+  pageberth-data:
     # 固定卷名：升级、重建容器都不会丢数据，也方便备份脚本直接引用。
-    name: ${SUPERDOC_DATA_VOLUME:-superdoc-data}
+    name: ${PAGEBERTH_DATA_VOLUME:-pageberth-data}

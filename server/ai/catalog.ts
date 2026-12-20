@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 /**
- * SuperDoc's AI authoring catalogue. Each entry is the model-facing documentation for one
+ * Pageberth's AI authoring catalogue. Each entry is the model-facing documentation for one
  * native block family. The catalogue is the single source used by:
  *   - docs_authoring_guide (what the model can discover and how to use it);
  *   - the constrained HTML -> native block converter (which tags are accepted);
@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 export interface AiBlockDoc {
   /** Stable identifier accepted by docs_authoring_guide(block). */
   tag: string;
-  /** Native SuperDoc / BlockNote block family this documentation produces. */
+  /** Native Pageberth / BlockNote block family this documentation produces. */
   nativeType: string;
   title: string;
   summary: string;
@@ -43,7 +43,7 @@ export const AI_BLOCK_DOCS: readonly AiBlockDoc[] = [
     props: {},
     content: "只能包含行内内容；连续段落请写多个 <p>。",
     examples: [
-      "<p>SuperDoc 是一款把想法安静写成现实的文档工具。</p>",
+      "<p>存念是一款把想法安静写成现实的文档工具。</p>",
       "<p>文档默认只对<strong>创建者本人</strong>可见。</p>",
     ],
     version: 1,
@@ -249,7 +249,7 @@ export const AI_BLOCK_DOCS: readonly AiBlockDoc[] = [
 ];
 
 export const AI_AUTHORING_FORMAT = [
-  "docs_create_page 的 html 参数使用受限的 SuperDoc HTML 方言。",
+  "docs_create_page 的 html 参数使用受限的存念 HTML 方言。",
   "只用 docs_authoring_guide 返回的标签；不要输出 Markdown、脚本、样式、图片或未知标签。",
   "块级元素直接并列书写，例如 <h2>…</h2><p>…</p><ul>…</ul>。",
   "行内可用 strong/b、em/i、u、s/del、code、a、br；链接只支持 http、https、mailto。",

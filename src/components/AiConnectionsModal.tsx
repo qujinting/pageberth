@@ -97,7 +97,7 @@ export function AiConnectionsModal({ open, onClose }: { open: boolean; onClose: 
           </button>
         </div>
         <p className="ai-hint">
-           在支持 MCP 的连接器中填写上面的远程地址；若使用 stdio 本地连接器，安装本仓库提供的 <code>superdoc-mcp</code> 桥接器后运行 <code>superdoc-mcp --url {window.location.origin}</code>。首次连接会在浏览器打开本实例的授权页，点一次“允许”即可，无需手动复制令牌。
+           在支持 MCP 的连接器中填写上面的远程地址；若使用 stdio 本地连接器，安装本仓库提供的 <code>pageberth-mcp</code> 桥接器后运行 <code>pageberth-mcp --url {window.location.origin}</code>。首次连接会在浏览器打开本实例的授权页，点一次“允许”即可，无需手动复制令牌。
         </p>
 
         <div className="ai-grants-head">

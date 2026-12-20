@@ -1,5 +1,5 @@
 [Unit]
-Description=SuperDoc daily SQLite backup
+Description=Pageberth daily SQLite backup
 After=superdoc.service
 
 [Service]

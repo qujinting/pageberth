@@ -664,7 +664,7 @@ app.post("/api/auth/setup", async (req, reply) => {
     );
     db.prepare("INSERT INTO pages (id, title, position, owner_id, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?)").run(
       pageId,
-      "欢迎使用 SuperDoc",
+      "欢迎使用存念",
       id,
       t,
       t,
@@ -889,7 +889,7 @@ app.patch("/api/pages/:id", async (req) => {
     const title = cleanText(b.title, 200) || "未命名";
     const updatedAt = now();
     db.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ? AND owner_id = ?").run(title, updatedAt, id, user.id);
-    broadcastToPage(id, { type: "superdoc:page", pageId: id, title, updatedAt });
+    broadcastToPage(id, { type: "pageberth:page", pageId: id, title, updatedAt });
   }
   return { page: pageDto(ownedLivePage(user, id)) };
 });
@@ -1225,7 +1225,7 @@ app.post("/api/pages/:id/versions/:versionId/restore", async (req) => {
   const applied = applyRestoredState(pageId, new Uint8Array(row.state));
   const restoredPage = pageDto(ownedLivePage(user, pageId));
   broadcastToPage(pageId, {
-    type: "superdoc:page",
+    type: "pageberth:page",
     pageId,
     title: restoredPage.title,
     updatedAt: restoredPage.updatedAt,
@@ -1402,7 +1402,7 @@ app.put("/api/pages/:id/public-expiry", async (req) => {
   else schedulePublicExpiryTimer(id);
   const updated = ownedLivePage(user, id);
   broadcastToPage(id, {
-    type: "superdoc:page",
+    type: "pageberth:page",
     pageId: id,
     title: updated.title,
     updatedAt: updated.updated_at,
@@ -1566,7 +1566,7 @@ async function main() {
   scheduleAllPublicExpiryTimers();
   await app.listen({ port: config.port, host: config.host });
   startDiagnostics(() => getCollabLiveRooms());
-  console.log(`SuperDoc API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}`);
+  console.log(`Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}`);
   // Recycle-bin retention: sweep on boot and every 6 hours; stale batches are purged with their orphaned assets.
   const sweep = () => {
     void purgeExpiredTrash()

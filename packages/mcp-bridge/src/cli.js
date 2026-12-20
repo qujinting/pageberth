@@ -19,7 +19,7 @@ export async function main(argv) {
     return;
   }
   if (!instance.loopback && instance.baseUrl.startsWith("http://")) {
-    process.stderr.write("提示：当前使用明文 HTTP 连接非本机地址，生产部署建议为 SuperDoc 配置 HTTPS。\n");
+    process.stderr.write("提示：当前使用明文 HTTP 连接非本机地址，生产部署建议为存念配置 HTTPS。\n");
   }
   const auth = new AuthManager(instance, { noBrowser: args.noBrowser });
   // Complete login/refresh before connecting. stdout stays reserved for MCP stdio frames.

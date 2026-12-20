@@ -64,7 +64,7 @@ export default function Setup() {
           <Link to="/">
             <span className="brand">
               <span className="brand-word">
-                Super<span className="brand-word-accent">Doc</span>
+                存<span className="brand-word-accent">念</span>
               </span>
             </span>
           </Link>

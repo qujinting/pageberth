@@ -1,5 +1,5 @@
 [Unit]
-Description=SuperDoc health check timer
+Description=Pageberth health check timer
 
 [Timer]
 OnBootSec=2min

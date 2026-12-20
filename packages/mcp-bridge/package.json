@@ -1,10 +1,10 @@
 {
-  "name": "superdoc-selfhost-mcp",
+  "name": "pageberth-mcp",
   "version": "0.1.0",
-  "description": "Local stdio MCP bridge for a self-hosted SuperDoc instance, with browser OAuth login.",
+  "description": "Local stdio MCP bridge for a self-hosted Pageberth (存念) instance, with browser OAuth login.",
   "type": "module",
   "bin": {
-    "superdoc-mcp": "bin/superdoc-mcp.js"
+    "pageberth-mcp": "bin/pageberth-mcp.js"
   },
   "files": [
     "bin",

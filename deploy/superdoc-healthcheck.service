@@ -1,5 +1,5 @@
 [Unit]
-Description=SuperDoc local health check
+Description=Pageberth local health check
 After=superdoc.service
 
 [Service]

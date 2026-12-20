@@ -18,7 +18,7 @@ export interface GuestIdentity {
   fpCode: string;
 }
 
-const LOCAL_KEY = "superdoc-visitor-local-v2";
+const LOCAL_KEY = "pageberth-visitor-local-v2";
 const GUEST_ADJ = [
   "安静",
   "认真",
@@ -158,7 +158,7 @@ function canvasFingerprint(): string {
     ctx.textBaseline = "top";
     ctx.fillStyle = "#102030";
     ctx.font = "15px Arial";
-    ctx.fillText("SuperDoc 访客指纹 0123456789", 4, 4);
+    ctx.fillText("存念访客指纹 0123456789", 4, 4);
     ctx.font = "16px 'Times New Roman'";
     ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
     ctx.fillText("Browser fingerprint 指纹 · text metrics", 7, 26);
@@ -313,7 +313,7 @@ export async function createGuestIdentity(): Promise<GuestIdentity> {
     let fontMetrics = "";
     if (cx) {
       cx.font = "16px Arial";
-      const m = cx.measureText("SuperDoc 指纹 MmWi 12345");
+      const m = cx.measureText("存念指纹 MmWi 12345");
       fontMetrics = `${m.width.toFixed(2)}:${m.actualBoundingBoxAscent?.toFixed?.(2) || ""}:${m.actualBoundingBoxDescent?.toFixed?.(2) || ""}`;
     }
     const mq = (query: string): boolean => {

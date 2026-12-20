@@ -4,8 +4,8 @@ import Database from "better-sqlite3";
 import { config } from "./config";
 
 /**
- * Standalone online backup command, run by superdoc-backup.timer:
- *   node /opt/superdoc/server-dist/backup.js
+ * Standalone online backup command, run by the native backup timer:
+ *   node server-dist/backup.js
  * Creates a WAL-safe snapshot via SQLite's backup API, verifies integrity and prunes old auto snapshots.
  */
 function stamp(): string {
@@ -17,7 +17,7 @@ function stamp(): string {
 async function main() {
   const backupsDir = path.join(config.dataDir, "backups");
   fs.mkdirSync(backupsDir, { recursive: true });
-  const base = `superdoc-auto-${stamp()}`;
+  const base = `pageberth-auto-${stamp()}`;
   let filename = `${base}.sqlite`;
   let dest = path.join(backupsDir, filename);
   let n = 1;
@@ -64,7 +64,8 @@ async function main() {
   const keep = Math.max(2, Number(process.env.BACKUP_KEEP) || 14);
   const autoFiles = fs
     .readdirSync(backupsDir)
-    .filter((f) => /^superdoc-auto-.*\.sqlite$/.test(f))
+    // Keep recognizing legacy snapshots after the product rename.
+    .filter((f) => /^(?:pageberth|superdoc)-auto-.*\.sqlite$/.test(f))
     .sort()
     .reverse();
   for (const old of autoFiles.slice(keep)) {

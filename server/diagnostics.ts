@@ -1,5 +1,5 @@
 /**
- * Lightweight, dependency-free observability for SuperDoc.
+ * Lightweight, dependency-free observability for Pageberth.
  *
  * Writes structured single-line diagnostics to stdout/stderr (captured by journald in
  * production) and keeps a small in-memory ring buffer exposed by the owner-only

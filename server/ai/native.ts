@@ -3,7 +3,7 @@ import { BlockNoteSchema, createBlockSpec, defaultBlockSpecs } from "@blocknote/
 import { ServerBlockNoteEditor } from "@blocknote/server-util";
 
 /**
- * Server-side mirrors of SuperDoc's BlockNote schema. Custom propSchema/defaults must stay in
+ * Server-side mirrors of Pageberth's BlockNote schema. Custom propSchema/defaults must stay in
  * sync with src/editor/blocks.tsx. The AI catalogue intentionally exposes only the subset for
  * which model-facing documentation exists; poll/chart remain in the schema so existing pages
  * can still be read and round-tripped.

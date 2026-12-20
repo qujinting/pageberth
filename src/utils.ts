@@ -83,7 +83,7 @@ export async function copyText(text: string): Promise<boolean> {
 export function useDarkTheme(): [boolean, (v: boolean) => void] {
   // tiny external store around <html data-theme> so every component stays in sync.
   const read = () => {
-    const saved = localStorage.getItem("superdoc-theme");
+    const saved = localStorage.getItem("pageberth-theme");
     if (saved === "dark") return true;
     if (saved === "light") return false;
     return false; // default: warm paper light theme
@@ -91,13 +91,13 @@ export function useDarkTheme(): [boolean, (v: boolean) => void] {
   const [dark, setDarkState] = React.useState<boolean>(read);
   React.useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    localStorage.setItem("superdoc-theme", dark ? "dark" : "light");
-    window.dispatchEvent(new CustomEvent("superdoc-theme", { detail: dark }));
+    localStorage.setItem("pageberth-theme", dark ? "dark" : "light");
+    window.dispatchEvent(new CustomEvent("pageberth-theme", { detail: dark }));
   }, [dark]);
   React.useEffect(() => {
     const onChange = (e: Event) => setDarkState(Boolean((e as CustomEvent).detail));
-    window.addEventListener("superdoc-theme", onChange);
-    return () => window.removeEventListener("superdoc-theme", onChange);
+    window.addEventListener("pageberth-theme", onChange);
+    return () => window.removeEventListener("pageberth-theme", onChange);
   }, []);
   return [dark, setDarkState];
 }

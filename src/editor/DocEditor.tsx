@@ -302,9 +302,9 @@ export function DocEditor({
       onStateless: ({ payload }) => {
         try {
           const msg = JSON.parse(payload);
-          if (msg?.type === "superdoc:stored" && Number.isFinite(msg.updatedAt)) {
+          if (msg?.type === "pageberth:stored" && Number.isFinite(msg.updatedAt)) {
             cb.current.onStored?.(msg.updatedAt);
-          } else if (msg?.type === "superdoc:page" && typeof msg.title === "string" && Number.isFinite(msg.updatedAt)) {
+          } else if (msg?.type === "pageberth:page" && typeof msg.title === "string" && Number.isFinite(msg.updatedAt)) {
             const meta: { title: string; updatedAt: number; publicExpiresAt?: number | null } = {
               title: msg.title,
               updatedAt: msg.updatedAt,

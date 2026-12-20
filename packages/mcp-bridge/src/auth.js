@@ -37,14 +37,14 @@ export async function discover(baseUrl) {
   const metadataUrl = `${baseUrl}/.well-known/oauth-authorization-server`;
   const { response, body, text } = await fetchJson(metadataUrl, { headers: { Accept: "application/json" } }, "发现授权服务");
   if (!response.ok || !body || typeof body.authorization_endpoint !== "string" || typeof body.token_endpoint !== "string") {
-    throw new Error(`无法从 ${metadataUrl} 读取 OAuth 元数据（HTTP ${response.status}）。请确认这是 SuperDoc 实例地址且 MCP 已启用。${text && !body ? ` ${text.slice(0, 120)}` : ""}`);
+    throw new Error(`无法从 ${metadataUrl} 读取 OAuth 元数据（HTTP ${response.status}）。请确认这是存念实例地址且 MCP 已启用。${text && !body ? ` ${text.slice(0, 120)}` : ""}`);
   }
   for (const endpoint of [body.authorization_endpoint, body.token_endpoint]) {
     const u = new URL(endpoint);
     if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("授权服务返回了不支持的端点协议");
   }
   if (body.issuer && new URL(body.issuer).origin !== new URL(baseUrl).origin) {
-    throw new Error("OAuth issuer 与 SuperDoc 实例来源不一致，已停止授权");
+    throw new Error("OAuth issuer 与存念实例来源不一致，已停止授权");
   }
   return body;
 }
@@ -54,7 +54,7 @@ function escapeHtml(value) {
 }
 
 function callbackPage(ok, title, message) {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)} · SuperDoc</title><style>body{margin:0;padding:12vh 20px;background:#faf8f4;color:#2f2c29;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;text-align:center}main{max-width:430px;margin:auto;background:#fff;border:1px solid #e5dfd5;border-radius:16px;padding:30px}h1{font-size:21px;margin:0 0 10px}.dot{width:34px;height:34px;border-radius:50%;background:${ok ? "#3d7a5c" : "#b94a3c"};display:inline-block;margin-bottom:12px}p{color:#777066;font-size:14px}</style></head><body><main><div class="dot"></div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(title)} · 存念</title><style>body{margin:0;padding:12vh 20px;background:#faf8f4;color:#2f2c29;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;text-align:center}main{max-width:430px;margin:auto;background:#fff;border:1px solid #e5dfd5;border-radius:16px;padding:30px}h1{font-size:21px;margin:0 0 10px}.dot{width:34px;height:34px;border-radius:50%;background:${ok ? "#3d7a5c" : "#b94a3c"};display:inline-block;margin-bottom:12px}p{color:#777066;font-size:14px}</style></head><body><main><div class="dot"></div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
 }
 
 function openBrowser(url) {
@@ -91,7 +91,7 @@ async function tokenRequest(tokenEndpoint, params, label) {
 
 /**
  * Browser authorization using the standard authorization-code + PKCE flow with a loopback
- * callback. The locally generated bearer/refresh tokens are stored per SuperDoc instance.
+ * callback. The locally generated bearer/refresh tokens are stored per Pageberth instance.
  */
 export async function browserLogin(instance, { noBrowser = false, timeoutMs = 5 * 60 * 1000 } = {}) {
   const metadata = await discover(instance.baseUrl);
@@ -155,7 +155,7 @@ export async function browserLogin(instance, { noBrowser = false, timeoutMs = 5 
       };
       setCredential(instance.mcpUrl, credential);
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(callbackPage(true, "SuperDoc 已连接", "授权成功，可以关闭此页面并回到对话继续使用。"));
+      res.end(callbackPage(true, "存念已连接", "授权成功，可以关闭此页面并回到对话继续使用。"));
       resultResolve(credential);
     } catch (err) {
       try {
@@ -187,7 +187,7 @@ export async function browserLogin(instance, { noBrowser = false, timeoutMs = 5 
   authorize.searchParams.set("code_challenge", challenge);
   authorize.searchParams.set("code_challenge_method", "S256");
 
-  process.stderr.write(`\nSuperDoc 首次连接需要在浏览器中授权（${instance.baseUrl}）。\n`);
+  process.stderr.write(`\n存念首次连接需要在浏览器中授权（${instance.baseUrl}）。\n`);
   process.stderr.write(`授权链接：${authorize.toString()}\n`);
   process.stderr.write("如果浏览器没有自动打开，请复制上面的链接到浏览器；授权完成后这里会自动继续，无需复制令牌。\n\n");
   if (!noBrowser) openBrowser(authorize.toString());
@@ -236,7 +236,7 @@ export class AuthManager {
   }
 
   async #ensure(forceRefresh) {
-    if (process.env.SUPERDOC_TOKEN) return process.env.SUPERDOC_TOKEN;
+    if (process.env.PAGEBERTH_TOKEN) return process.env.PAGEBERTH_TOKEN;
     let credential = getCredential(this.instance.mcpUrl);
     if (credential && credential.baseUrl !== this.instance.baseUrl) credential = null;
     if (credential && !forceRefresh && credential.accessToken && credential.expiresAt - 60_000 > Date.now()) {
@@ -248,7 +248,7 @@ export class AuthManager {
         return refreshed.accessToken;
       } catch (err) {
         if (!(err instanceof AuthError) || !err.invalidGrant) throw err;
-        process.stderr.write("SuperDoc 授权已失效，需要重新在浏览器中允许访问。\n");
+        process.stderr.write("存念授权已失效，需要重新在浏览器中允许访问。\n");
         deleteCredential(this.instance.mcpUrl);
       }
     } else if (credential && forceRefresh) {
@@ -262,7 +262,7 @@ export class AuthManager {
     return {
       token: async () => this.getToken(),
       onUnauthorized: async () => {
-        if (process.env.SUPERDOC_TOKEN) throw new AuthError("SUPERDOC_TOKEN 被 SuperDoc 拒绝或已过期，请更新该环境变量");
+        if (process.env.PAGEBERTH_TOKEN) throw new AuthError("PAGEBERTH_TOKEN 被存念拒绝或已过期，请更新该环境变量");
         await this.getToken({ forceRefresh: true }).catch(async (err) => {
           if (!(err instanceof AuthError) || !err.invalidGrant) throw err;
           await sleep(50);

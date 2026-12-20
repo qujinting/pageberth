@@ -1,5 +1,5 @@
 #!/bin/sh
-# SuperDoc container entrypoint.
+# Pageberth container entrypoint.
 #
 # Responsibilities (kept deliberately small so the script is easy to audit and fork):
 #   1. Make sure the persistent data directory layout exists.
@@ -20,7 +20,7 @@ if [ -z "${APP_SECRET:-}" ]; then
     tmp="$secret_file.tmp.$$"
     node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))' > "$tmp"
     mv -f "$tmp" "$secret_file"
-    echo "[superdoc] APP_SECRET was not provided; generated a random one and saved it to $secret_file (inside the data volume)." >&2
+    echo "[pageberth] APP_SECRET was not provided; generated a random one and saved it to $secret_file (inside the data volume)." >&2
   fi
   APP_SECRET="$(cat "$secret_file")"
   export APP_SECRET
@@ -36,6 +36,6 @@ if [ -z "${COOKIE_SECURE:-}" ]; then
   export COOKIE_SECURE
 fi
 
-echo "[superdoc] data=$DATA_DIR origin=${PUBLIC_ORIGIN:-http://localhost:3100} cookieSecure=$COOKIE_SECURE storage=${STORAGE_DRIVER:-local}" >&2
+echo "[pageberth] data=$DATA_DIR origin=${PUBLIC_ORIGIN:-http://localhost:3100} cookieSecure=$COOKIE_SECURE storage=${STORAGE_DRIVER:-local}" >&2
 
 exec "$@"

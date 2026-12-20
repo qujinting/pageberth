@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily SuperDoc backup timer
+Description=Daily Pageberth backup timer
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

@@ -158,7 +158,7 @@ export async function buildHtmlExport(api: DocEditorApi, title: string, mode: "m
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>${escapeHtml(safeTitle)} · SuperDoc</title>`,
+    `<title>${escapeHtml(safeTitle)} · 存念</title>`,
     `<style>${EXPORT_CSS}</style>`,
     "</head>",
     "<body>",
@@ -166,7 +166,7 @@ export async function buildHtmlExport(api: DocEditorApi, title: string, mode: "m
     `<h1 class="doc-title">${escapeHtml(safeTitle)}</h1>`,
     `<div class="doc-body">${body}</div>`,
     "</article>",
-    `<div class="doc-footer">由 SuperDoc 导出 · ${escapeHtml(exportedAt)}</div>`,
+    `<div class="doc-footer">由存念导出 · ${escapeHtml(exportedAt)}</div>`,
     "</body>",
     "</html>",
   ].join("\n");
@@ -177,7 +177,7 @@ export function buildJsonExport(api: DocEditorApi, title: string, mode: "member"
   const blocks = JSON.parse(resolveAssetUrls(JSON.stringify(api.getBlocks()), mode, shareToken));
   return JSON.stringify(
     {
-      format: "superdoc.blocknote.json",
+      format: "pageberth.blocknote.json",
       version: 1,
       title: safeTitle,
       exportedAt: new Date().toISOString(),

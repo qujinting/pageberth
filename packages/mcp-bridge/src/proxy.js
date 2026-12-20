@@ -8,21 +8,21 @@ function textResult(text) {
 }
 
 /**
- * Connect to the self-hosted SuperDoc MCP endpoint with an OAuth bearer token, then expose the
+ * Connect to the self-hosted Pageberth MCP endpoint with an OAuth bearer token, then expose the
  * remote tools over stdio. Tool names, descriptions, JSON Schemas and annotations come from the
- * remote instance; the bridge itself has no document logic and stores no SuperDoc content.
+ * remote instance; the bridge itself has no document logic and stores no document content.
  */
 export async function runProxy(instance, authProvider) {
-  const client = new Client({ name: "superdoc-mcp-bridge", version: VERSION });
+  const client = new Client({ name: "pageberth-mcp-bridge", version: VERSION });
   const transport = new StreamableHTTPClientTransport(new URL(instance.mcpUrl), { authProvider });
-  process.stderr.write(`SuperDoc MCP：正在连接 ${instance.mcpUrl}\n`);
+  process.stderr.write(`存念 MCP：正在连接 ${instance.mcpUrl}\n`);
   await client.connect(transport);
 
   const listed = await client.listTools();
   const tools = Array.isArray(listed.tools) ? listed.tools : [];
   const server = new McpServer(
-    { name: "SuperDoc Bridge", version: VERSION },
-    { instructions: client.getInstructions() || "SuperDoc tools are provided by the connected self-hosted SuperDoc instance." },
+    { name: "Pageberth Bridge", version: VERSION },
+    { instructions: client.getInstructions() || "工具由已连接的存念实例提供。" },
   );
 
   let registered = 0;
@@ -32,7 +32,7 @@ export async function runProxy(instance, authProvider) {
       // Keep the remote tool's JSON Schema as the advertised contract, and reuse it for local validation.
       inputSchema = fromJsonSchema(tool.inputSchema || { type: "object", properties: {} });
     } catch (err) {
-      process.stderr.write(`SuperDoc MCP：跳过工具 ${tool.name}，其输入 schema 无法转换：${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`存念 MCP：跳过工具 ${tool.name}，其输入 schema 无法转换：${err instanceof Error ? err.message : String(err)}\n`);
       continue;
     }
     const config = {
@@ -47,20 +47,20 @@ export async function runProxy(instance, authProvider) {
       } catch (err) {
         if (err && typeof err === "object" && err.code === "MCP_CONNECTION_CLOSED") throw err;
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`SuperDoc MCP：调用 ${tool.name} 失败：${message}\n`);
-        return { isError: true, ...textResult(`SuperDoc 工具调用失败：${message}`) };
+        process.stderr.write(`存念 MCP：调用 ${tool.name} 失败：${message}\n`);
+        return { isError: true, ...textResult(`存念工具调用失败：${message}`) };
       }
     });
     registered += 1;
   }
   if (!registered) {
     await client.close().catch(() => undefined);
-    throw new Error("SuperDoc 实例没有返回任何可代理的 MCP 工具。请确认实例版本与授权范围。");
+    throw new Error("存念实例没有返回任何可代理的 MCP 工具。请确认实例版本与授权范围。");
   }
 
   const stdio = new StdioServerTransport();
   await server.connect(stdio);
-  process.stderr.write(`SuperDoc MCP：已连接，${registered} 个工具可通过本地 stdio 使用。\n`);
+  process.stderr.write(`存念 MCP：已连接，${registered} 个工具可通过本地 stdio 使用。\n`);
 
   await new Promise((resolve) => {
     let done = false;

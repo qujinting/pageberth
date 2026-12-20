@@ -83,7 +83,7 @@ export function applyRestoredState(pageId: string, snapshotState: Uint8Array | B
     db.transaction(() => upsertStoredState(pageId, state, extractPlainTextFromDoc(doc), t))();
     // The restore is already committed to SQLite here; tell connected clients it is persisted.
     try {
-      doc.broadcastStateless?.(JSON.stringify({ type: "superdoc:stored", pageId, updatedAt: t }));
+      doc.broadcastStateless?.(JSON.stringify({ type: "pageberth:stored", pageId, updatedAt: t }));
     } catch {
       /* best-effort notification */
     }
@@ -262,7 +262,7 @@ export const collabServer = new Server<CollabContext>({
       // Authoritative persistence receipt: only after SQLite has committed do connected clients
       // switch from "正在保存…" to "已保存", using the server timestamp for "最后更新".
       try {
-        document.broadcastStateless(JSON.stringify({ type: "superdoc:stored", pageId: documentName, updatedAt: t }));
+        document.broadcastStateless(JSON.stringify({ type: "pageberth:stored", pageId: documentName, updatedAt: t }));
       } catch (e) {
         console.error("store receipt broadcast failed", e);
       }

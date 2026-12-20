@@ -7,20 +7,22 @@ export function Logo({ size = 30, wordmark = true, className = "" }: { size?: nu
   const id = React.useId().replace(/[:]/g, "");
   return (
     <span className={`brand ${className}`}>
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="brand-mark">
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="brand-mark">
         <defs>
           <linearGradient id={`g-${id}`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#e58a68" />
             <stop offset="1" stopColor="#c45f40" />
           </linearGradient>
         </defs>
-        <rect width="32" height="32" rx="9.5" fill={`url(#g-${id})`} />
-        <path d="M9.2 11.3h8.6M9.2 16h13.6M9.2 20.7h7.2" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" fill="none" />
-        <circle cx="22.4" cy="11.3" r="1.75" fill="#fff" opacity="0.92" />
+        <rect width="64" height="64" rx="19" fill={`url(#g-${id})`} />
+        <path d="M15 20 H37" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+        <circle cx="45" cy="20" r="3.6" fill="#fff" />
+        <path d="M15 31.5 H49" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+        <path d="M15 43 H28 Q38.5 36.6 49 43" fill="none" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
       </svg>
       {wordmark && (
         <span className="brand-word">
-          Super<span className="brand-word-accent">Doc</span>
+          存<span className="brand-word-accent">念</span>
         </span>
       )}
     </span>

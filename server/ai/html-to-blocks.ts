@@ -305,7 +305,7 @@ function convertTable(node: any, issues: string[]): any {
 }
 
 /**
- * Parse a constrained SuperDoc HTML fragment into validated BlockNote partial blocks.
+ * Parse a constrained Pageberth HTML fragment into validated BlockNote partial blocks.
  * Throws AuthoringError with every structural problem found, so the model can correct its input.
  */
 export function parseAuthoringHtml(html: string): Record<string, unknown>[] {

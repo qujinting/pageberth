@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SuperDoc local health check — restarts the service only after two consecutive failures.
+# Pageberth local health check — restarts the service only after two consecutive failures.
 set -u
 URL="http://127.0.0.1:3100/api/health"
 

@@ -4,17 +4,17 @@ import path from "node:path";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 export const VERSION = pkg.version;
-export const CLIENT_ID = "superdoc-mcp-bridge";
+export const CLIENT_ID = "pageberth-mcp-bridge";
 export const SCOPES = "docs.read docs.create";
 
-export const HELP = `SuperDoc MCP 本地桥接器 ${VERSION}
+export const HELP = `存念 MCP 本地桥接器 ${VERSION}
 
 用法:
-  superdoc-mcp --url <SuperDoc 实例地址>
-  （仓库内未安装时：node packages/mcp-bridge/bin/superdoc-mcp.js --url <SuperDoc 实例地址>）
+  pageberth-mcp --url <存念实例地址>
+  （仓库内未安装时：node packages/mcp-bridge/bin/pageberth-mcp.js --url <存念实例地址>）
 
 选项:
-  --url <url>       自部署 SuperDoc 的访问地址，例如 https://docs.example.com
+  --url <url>       自部署存念的访问地址，例如 https://docs.example.com
                     如果末尾已经是 /mcp 也可以直接传入完整 MCP 端点
   --no-browser      不自动打开浏览器，只在 stderr 显示授权链接（适合 SSH）
   --logout          清除本机为该实例保存的授权
@@ -22,18 +22,18 @@ export const HELP = `SuperDoc MCP 本地桥接器 ${VERSION}
   -v, --version     显示版本
 
 环境变量:
-  SUPERDOC_URL                --url 的替代写法
-  SUPERDOC_TOKEN              高级/CI：直接使用已有的 Bearer 访问令牌，跳过浏览器登录
-  SUPERDOC_MCP_CONFIG_DIR     覆盖本机凭据目录（默认位于用户配置目录下的 superdoc-mcp）
-  SUPERDOC_MCP_NO_BROWSER=1   等同于 --no-browser
+  PAGEBERTH_URL                --url 的替代写法
+  PAGEBERTH_TOKEN              高级/CI：直接使用已有的 Bearer 访问令牌，跳过浏览器登录
+  PAGEBERTH_MCP_CONFIG_DIR     覆盖本机凭据目录（默认位于用户配置目录下的 pageberth-mcp）
+  PAGEBERTH_MCP_NO_BROWSER=1   等同于 --no-browser
 
 stdout 专用于 MCP stdio 协议；诊断和授权提示全部写入 stderr。
 `;
 
 export function parseArgs(argv) {
   const out = {
-    url: process.env.SUPERDOC_URL || "",
-    noBrowser: process.env.SUPERDOC_MCP_NO_BROWSER === "1" || process.env.SUPERDOC_MCP_NO_BROWSER === "true",
+    url: process.env.PAGEBERTH_URL || "",
+    noBrowser: process.env.PAGEBERTH_MCP_NO_BROWSER === "1" || process.env.PAGEBERTH_MCP_NO_BROWSER === "true",
     logout: false,
     help: false,
     version: false,
@@ -46,7 +46,7 @@ export function parseArgs(argv) {
     else if (arg === "--no-browser") out.noBrowser = true;
     else if (arg === "--url") {
       const next = argv[i + 1];
-      if (!next) throw new Error("--url 后面需要 SuperDoc 实例地址");
+      if (!next) throw new Error("--url 后面需要存念实例地址");
       out.url = next;
       i += 1;
     } else if (arg.startsWith("--url=")) out.url = arg.slice("--url=".length);
@@ -56,12 +56,12 @@ export function parseArgs(argv) {
 }
 
 /**
- * Normalize the instance root supplied by the user. `--url` is the SuperDoc instance address,
+ * Normalize the instance root supplied by the user. `--url` is the Pageberth instance address,
  * not the npm package and not a hosted vendor default. The MCP endpoint is always derived from
  * this self-hosted instance.
  */
 export function normalizeInstance(input) {
-  if (!input || !String(input).trim()) throw new Error("缺少 --url：请填写你的 SuperDoc 实例地址，例如 https://docs.example.com");
+  if (!input || !String(input).trim()) throw new Error("缺少 --url：请填写你的存念实例地址，例如 https://docs.example.com");
   let url;
   try {
     url = new URL(String(input).trim());
@@ -82,13 +82,13 @@ export function normalizeInstance(input) {
 }
 
 export function configDir() {
-  if (process.env.SUPERDOC_MCP_CONFIG_DIR) return path.resolve(process.env.SUPERDOC_MCP_CONFIG_DIR);
+  if (process.env.PAGEBERTH_MCP_CONFIG_DIR) return path.resolve(process.env.PAGEBERTH_MCP_CONFIG_DIR);
   if (process.platform === "win32") {
     const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
-    return path.join(appData, "superdoc-mcp");
+    return path.join(appData, "pageberth-mcp");
   }
-  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "superdoc-mcp");
-  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "superdoc-mcp");
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "pageberth-mcp");
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "pageberth-mcp");
 }
 
 export function credentialsPath() {

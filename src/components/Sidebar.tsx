@@ -51,7 +51,7 @@ interface DropTarget {
   pos: DropPos;
 }
 
-const COLLAPSE_KEY = "superdoc-collapsed-pages-v2";
+const COLLAPSE_KEY = "pageberth-collapsed-pages-v2";
 
 function loadCollapsed(): Set<string> {
   try {
@@ -501,7 +501,7 @@ export function Sidebar({
   return (
     <aside className={`sidebar ${ws.sidebarOpen ? "open" : ""}`}>
       <div className="sidebar-head">
-        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label="SuperDoc 个人文档首页">
+        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label="存念个人文档首页">
           <Logo size={29} />
         </Link>
         <div className="side-head-actions">

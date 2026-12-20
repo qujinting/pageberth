@@ -150,7 +150,7 @@ export default function ShareView() {
           <h1>分享链接已失效</h1>
           <p>这条链接可能已被停用、轮换，或者对应的页面已经被删除。请向分享者获取新的链接。</p>
           <Link to="/" className="btn btn-secondary">
-            了解 SuperDoc
+            了解存念
           </Link>
         </div>
       </div>
@@ -171,7 +171,7 @@ export default function ShareView() {
           <h1>公开有效期已结束</h1>
           <p>这份文档的公开访问已到期，目前只有文档所有者可以查看。如需继续访问，请联系分享者重新设置有效期或关闭有效期。</p>
           <Link to="/" className="btn btn-secondary">
-            了解 SuperDoc
+            了解存念
           </Link>
         </div>
       </div>
@@ -209,7 +209,7 @@ export default function ShareView() {
   return (
     <div className="share-view">
       <header className="share-topbar">
-        <Link to="/" className="share-brand" aria-label="SuperDoc 首页">
+        <Link to="/" className="share-brand" aria-label="存念首页">
           <Logo size={28} />
         </Link>
         <div className="share-topbar-right">
@@ -288,7 +288,7 @@ export default function ShareView() {
         </article>
         <footer className="share-footer">
           <Logo size={19} />
-          <span>由 SuperDoc 文档提供支持 · 每一页都值得认真书写</span>
+          <span>由存念文档提供支持 · 每一页都值得认真书写</span>
         </footer>
       </div>
 
@@ -301,7 +301,7 @@ export default function ShareView() {
             <h2>分享已失效</h2>
             <p>分享者已停用或轮换了这条链接，当前页面不再可访问。</p>
             <Link to="/" className="btn btn-secondary">
-              返回 SuperDoc
+              返回存念
             </Link>
           </div>
         </div>

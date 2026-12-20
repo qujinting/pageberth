@@ -1502,7 +1502,7 @@ function appendParagraph(editor: any, insertedId: string) {
 }
 
 export function getSlashItems(editor: any): DefaultReactSuggestionItem[] {
-  // Replace BlockNote's bare checklist rows with SuperDoc's checklist card (optional built-in
+  // Replace BlockNote's bare checklist rows with Pageberth's checklist card (optional built-in
   // title, progress count, Enter-to-add, delete and wrapping items) while keeping the native
   // checkListItem block in the schema for existing documents.
   const checklistItem: DefaultReactSuggestionItem = {

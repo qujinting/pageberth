@@ -1,6 +1,7 @@
 <div align="center">
-  <img src="public/favicon.svg" width="78" height="78" alt="SuperDoc" />
-  <h1>SuperDoc</h1>
+  <img src="public/favicon.svg" width="78" height="78" alt="存念" />
+  <h1>存念</h1>
+  <p>英文名：<strong>Pageberth</strong></p>
   <p><strong>把想法，安静写成现实。</strong></p>
   <p>为个人而生的纯网页端文档与块编辑器</p>
   <p>
@@ -14,19 +15,19 @@
   </p>
 </div>
 
-[![SuperDoc 首页](docs/images/readme/landing.png)](https://qujt.cn)
+[![存念首页](docs/images/readme/landing.png)](https://qujt.cn)
 
 <p align="center"><sub>▲ 在线演示站 <a href="https://qujt.cn">qujt.cn</a>：仅供体验界面与功能，正式使用请选择自托管</sub></p>
 
 ---
 
-## SuperDoc 是什么
+## 存念是什么
 
-**SuperDoc** 是一个面向个人的纯网页端文档与块编辑器（当前版本 **v3**）。它把「写下来」这件事做得轻盈、专注：打开浏览器就能写，每一页只属于创建者本人；需要给别人看时，再把单个页面作为公开只读链接分享出去，随时可以收回。
+**存念（Pageberth）** 是一个面向个人的纯网页端文档与块编辑器（当前版本 **v3**）。它把「写下来」这件事做得轻盈、专注：打开浏览器就能写，每一页只属于创建者本人；需要给别人看时，再把单个页面作为公开只读链接分享出去，随时可以收回。
 
 纯网页，无需安装客户端 · 适配桌面与移动端 · 浅色 / 深色主题 · 数据落在你自己的 SQLite 与磁盘 / OSS
 
-## 为什么选择 SuperDoc
+## 为什么选择存念
 
 - **你的文档只属于你。** 私有页面仅创建者可读写，系统管理员只管理账号与系统，也看不到别人的内容；分享以单个页面为单位，支持有效期、轮换与随时收回。[权限规则 →](docs/权限模型.md)
 - **写得顺手，不止纯文本。** BlockNote 驱动的块编辑器，加上提示框、状态徽章、进度条、检查清单、投票和 ECharts 图表等内置块；中文斜杠菜单、电子表格直接粘贴成可编辑表格，认真照顾日常写作。
@@ -74,7 +75,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-等待 `docker compose ps` 显示 `app` 为 `healthy` 后，打开 `http://localhost:3100/setup` 创建第一个管理员。首次启动自动生成并持久化会话密钥；应用与自动备份共用一个 `superdoc-data` 数据卷，默认每日生成经完整性校验的 SQLite 在线快照。
+等待 `docker compose ps` 显示 `app` 为 `healthy` 后，打开 `http://localhost:3100/setup` 创建第一个管理员。首次启动自动生成并持久化会话密钥；应用与自动备份共用一个 `pageberth-data` 数据卷，默认每日生成经完整性校验的 SQLite 在线快照。
 
 - 想让 AI 连接自己的文档？看 [AI 连接（MCP）](docs/MCP连接器.md)：MCP 跟着自部署实例走，首次在浏览器点一次“允许”，不需要手动复制令牌。
 - 不确定选哪种方式（Docker / 原生 systemd / 源码开发）？看 [部署方案对比](docs/部署方案对比.md)
@@ -105,4 +106,4 @@ docker compose up -d --build
 
 ---
 
-<p align="center"><sub>把想法，一起写成现实。 · <a href="https://qujt.cn">SuperDoc · qujt.cn</a></sub></p>
+<p align="center"><sub>把想法，一起写成现实。 · <a href="https://qujt.cn">存念 · qujt.cn</a></sub></p>

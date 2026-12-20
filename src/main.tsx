@@ -7,7 +7,7 @@ import { ToastProvider } from "./toast";
 import "./styles.css";
 
 // Apply the saved theme before first paint to avoid a flash.
-document.documentElement.dataset.theme = localStorage.getItem("superdoc-theme") === "dark" ? "dark" : "light";
+document.documentElement.dataset.theme = localStorage.getItem("pageberth-theme") === "dark" ? "dark" : "light";
 
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter>

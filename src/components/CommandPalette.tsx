@@ -400,7 +400,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           <span>
             <kbd>Esc</kbd> 关闭
           </span>
-          <span className="cmdk-foot-brand">SuperDoc 搜索</span>
+          <span className="cmdk-foot-brand">存念搜索</span>
         </div>
       </div>
     </div>,

@@ -1,8 +1,8 @@
-# SuperDoc 自托管镜像。
+# 存念自托管镜像。
 # 注意：这里刻意不写 `# syntax=docker/dockerfile:1`。该指令会让 BuildKit 在构建前额外联网拉取
 # docker/dockerfile 前端镜像；在离线内网或仅能访问镜像加速器的环境里，这一步会先于基础镜像失败。
 # 本文件只用到 Docker 内置的稳定语法，去掉后构建只依赖基础镜像与依赖源，可复现性更好。
-# 构建上下文是仓库根目录：docker build -f deploy/docker/Dockerfile -t superdoc:local .
+# 构建上下文是仓库根目录：docker build -f deploy/docker/Dockerfile -t pageberth:local .
 # 一般不需要直接调用，交给 deploy/docker/compose.yaml 即可。
 
 ARG NODE_IMAGE=node:22-bookworm-slim
@@ -51,9 +51,9 @@ COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/server-dist ./server-dist
 COPY --from=build --chown=node:node /app/dist ./dist
-COPY deploy/docker/entrypoint.sh /usr/local/bin/superdoc-entrypoint
+COPY deploy/docker/entrypoint.sh /usr/local/bin/pageberth-entrypoint
 
-RUN chmod 0755 /usr/local/bin/superdoc-entrypoint \
+RUN chmod 0755 /usr/local/bin/pageberth-entrypoint \
  && mkdir -p /app/data/uploads /app/data/backups \
  && chown -R node:node /app/data
 
@@ -66,5 +66,5 @@ VOLUME ["/app/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3100) + '/api/health').then(r => r.json()).then(j => process.exit(j && j.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
-ENTRYPOINT ["/usr/local/bin/superdoc-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/pageberth-entrypoint"]
 CMD ["node", "server-dist/index.js"]

@@ -88,7 +88,7 @@ export default function Landing() {
               <span className="hero-em">安静</span>写成现实。
             </h1>
             <p className="hero-sub">
-              SuperDoc 是一个轻盈、专注的个人文档空间。像用纸笔一样自然地写，每一页只属于你自己；需要分享时，再把单页作为只读内容发给别人。
+              存念是一个轻盈、专注的个人文档空间。像用纸笔一样自然地写，每一页只属于你自己；需要分享时，再把单页作为只读内容发给别人。
             </p>
             <div className="hero-cta">
               <Link to={primaryTo} className="btn btn-primary btn-lg">
@@ -183,7 +183,7 @@ export default function Landing() {
 
         <section id="features" className="features">
           <div className="section-head">
-            <span className="section-kicker">WHY SUPERDOC</span>
+            <span className="section-kicker">WHY PAGEBERTH</span>
             <h2>少一点工具感，多一点创造感。</h2>
             <p>去掉繁杂配置，只留下写作与协作真正需要的东西。</p>
           </div>
@@ -263,7 +263,7 @@ export default function Landing() {
       <footer className="landing-footer">
         <Logo size={24} />
         <span>把想法，一起写成现实。</span>
-        <span className="footer-copy">© {new Date().getFullYear()} SuperDoc</span>
+        <span className="footer-copy">© {new Date().getFullYear()} 存念</span>
       </footer>
     </div>
   );

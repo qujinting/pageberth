@@ -18,5 +18,5 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0"
   },
-  "license": "UNLICENSED"
+  "license": "MIT"
 }

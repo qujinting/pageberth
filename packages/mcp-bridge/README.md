@@ -66,3 +66,7 @@ npx -y ./pageberth-mcp-0.1.0.tgz --url https://docs.example.com
 - **授权失效或被撤销**：重启连接器会重新打开浏览器授权。
 - **stdout 没有额外输出**：stdout 专用于 MCP stdio 协议，所有日志、诊断和授权链接都在 stderr。
 - **实例换域名**：更新 `--url` 为新地址；新地址需要重新授权一次，原实例保存的文档不会迁移或上传到其他服务器。
+
+## 许可证
+
+桥接器自有代码采用 [MIT License](LICENSE)。运行时直接依赖 `@modelcontextprotocol/client` 与 `@modelcontextprotocol/server` 适用 Apache-2.0，通过 npm 安装时由各依赖包附带其许可证。项目生产依赖清单与完整第三方许可证原文见 [THIRD_PARTY_NOTICES.md](https://github.com/qujinting/pageberth/blob/main/THIRD_PARTY_NOTICES.md) 与 [THIRD_PARTY_LICENSES.txt](https://github.com/qujinting/pageberth/blob/main/THIRD_PARTY_LICENSES.txt)。

@@ -65,6 +65,12 @@
 
 <p align="center"><a href="docs/界面预览.md">查看全部界面：模板选择、分享面板、深色模式与移动端 →</a></p>
 
+## 许可证
+
+存念（Pageberth）项目自有代码与文档采用 [MIT License](LICENSE)，你可以在保留版权与许可声明的前提下使用、修改、分发或商用。第三方依赖继续遵循各自许可证；生产依赖清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，随附的完整许可证原文与版权声明见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
+
+`packages/mcp-bridge` 发布的 `pageberth-mcp` 同样采用 MIT License，其运行时直接依赖 `@modelcontextprotocol/client` 与 `@modelcontextprotocol/server` 适用 Apache-2.0；通过 npm 安装时依赖包会携带各自的许可证文件。
+
 ## 三步自托管
 
 只需要 Docker Engine 24+ 与 Docker Compose v2，无需预装 Node.js、PostgreSQL 或 Redis：

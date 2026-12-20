@@ -1,0 +1,19 @@
+# 构建上下文排除清单（构建上下文 = 仓库根目录）
+.git
+.gitignore
+.dsh
+.deploy-stage
+
+# 本地依赖与构建产物：镜像内部会从锁文件重新安装并编译
+node_modules
+dist
+server-dist
+docs
+data
+data-*
+*.db
+*.db-*
+*.log
+
+# 本地密钥与环境文件绝不进入镜像（模板文件只在宿主机供 Compose 读取）
+**/.env*

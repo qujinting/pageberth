@@ -1,0 +1,4 @@
+# Shell scripts must keep LF endings even when checked out on Windows,
+# otherwise `sh` inside the Linux container fails on a CRLF shebang.
+*.sh text eol=lf
+deploy/docker/entrypoint.sh text eol=lf

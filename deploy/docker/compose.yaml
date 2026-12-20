@@ -1,0 +1,96 @@
+# SuperDoc 自托管 Compose 编排（单应用 + 内置备份守卫）
+#
+#   cd deploy/docker
+#   cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
+#   docker compose up -d --build
+#
+# 详细说明见 docs/自部署指南.md。
+
+name: superdoc
+
+services:
+  app:
+    image: ${SUPERDOC_IMAGE:-superdoc:local}
+    # 只有 app 声明 build：backup 复用同一个镜像标签，避免 Compose 把同一份镜像并行构建两次
+    # （小内存服务器上会白白多出一份构建峰值）。
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        PNPM_VERSION: ${PNPM_VERSION:-12.4.1}
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+    restart: unless-stopped
+    init: true
+    ports:
+      # 宿主机监听地址与端口。前面套 Nginx/Caddy 时把 SUPERDOC_BIND 设为 127.0.0.1。
+      - "${SUPERDOC_BIND:-0.0.0.0}:${SUPERDOC_PORT:-3100}:3100"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3100
+      COLLAB_PORT: 3101
+      DATA_DIR: /app/data
+      # 浏览器实际访问的地址；写请求与 WebSocket 会校验 Origin 必须与它一致。
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3100}
+      # 留空时由 entrypoint 按 PUBLIC_ORIGIN 是否 https 自动推断。
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      # 留空时 entrypoint 首次启动生成随机密钥并保存到数据卷 .app-secret。
+      APP_SECRET: ${APP_SECRET:-}
+      # 图片存储：local（默认，写数据卷）| oss（阿里云 OSS 私有桶）
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      OSS_REGION: ${OSS_REGION:-oss-cn-qingdao}
+      OSS_BUCKET: ${OSS_BUCKET:-}
+      OSS_ENDPOINT: ${OSS_ENDPOINT:-}
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+      TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS:-30}
+      VERSION_INTERVAL_MS: ${VERSION_INTERVAL_MS:-300000}
+      VERSION_LIMIT: ${VERSION_LIMIT:-50}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      DIAG_ENABLED: ${DIAG_ENABLED:-1}
+    volumes:
+      - superdoc-data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    stop_grace_period: 30s
+
+  # 备份守卫：与 app 共用同一个镜像和数据卷，不监听任何端口。
+  # 启动 60 秒后做第一次 WAL 一致的在线备份（SQLite backup API + integrity_check），
+  # 之后默认每 24 小时一次，按 BACKUP_KEEP 自动清理旧的自动备份。
+  backup:
+    image: ${SUPERDOC_IMAGE:-superdoc:local}
+    restart: unless-stopped
+    init: true
+    # backup 与 app 共用同一镜像，因此会继承镜像里的 HEALTHCHECK（探测 3100 端口的应用健康接口）。
+    # backup 容器只跑定时备份、不提供 HTTP 服务，这里显式关闭健康检查，避免它被误判为 unhealthy。
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /app/data
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BOOT_DELAY_SECONDS: ${BOOT_DELAY_SECONDS:-60}
+    command:
+      - sh
+      - -c
+      - 'sleep "$$BOOT_DELAY_SECONDS"; while true; do node server-dist/backup.js || echo "[superdoc-backup] backup attempt failed; retrying in $$BACKUP_INTERVAL_SECONDS s" >&2; sleep "$$BACKUP_INTERVAL_SECONDS"; done'
+    volumes:
+      - superdoc-data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  superdoc-data:
+    # 固定卷名：升级、重建容器都不会丢数据，也方便备份脚本直接引用。
+    name: ${SUPERDOC_DATA_VOLUME:-superdoc-data}

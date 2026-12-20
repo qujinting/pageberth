@@ -1,6 +1,5 @@
 allowBuilds:
-  better-sqlite3: set this to true or false
-  esbuild: set this to true or false
-onlyBuiltDependencies:
-  - better-sqlite3
-  - esbuild
+  # better-sqlite3 13.x ships N-API prebuilds (linux-x64 / linux-arm64 / win32 / darwin) inside the package.
+  # Skipping its node-gyp rebuild lets the Docker image use the bundled prebuild and avoids needing a C++ toolchain.
+  better-sqlite3: false
+  esbuild: true

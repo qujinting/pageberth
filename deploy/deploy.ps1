@@ -3,7 +3,9 @@ param(
   [string]$KeyPath = (Join-Path $env:USERPROFILE ".ssh\pageberth_deploy_ed25519"),
   [string]$Version = "",
   [switch]$FromSource,
-  [switch]$InstallDeps
+  [switch]$InstallDeps,
+  [switch]$ViaLocal,
+  [string]$DownloadProxy = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,6 +27,44 @@ if (-not $FromSource) {
     throw "Invalid version '$Version'. Use SemVer like 0.1.0 or 0.2.0-rc.1."
   }
 
+  $useUploadedBundle = "0"
+  $uploadDir = ""
+  $uploadComplete = $false
+  if ($ViaLocal) {
+    $useUploadedBundle = "1"
+    $asset = "pageberth-$Version-linux-x64.tar.gz"
+    $baseUrl = "https://github.com/qujinting/pageberth/releases/download/v$Version"
+    $localBundleDir = Join-Path ([IO.Path]::GetTempPath()) "pageberth-release-$PID"
+    New-Item -ItemType Directory -Path $localBundleDir -Force | Out-Null
+    try {
+      $curlExe = (Get-Command curl.exe -ErrorAction Stop).Source
+      $curlArgs = @("--fail", "--location", "--silent", "--show-error", "--retry", "3", "--retry-delay", "2", "--connect-timeout", "15", "--max-time", "420")
+      if ($DownloadProxy) { $curlArgs += @("--proxy", $DownloadProxy) }
+      Write-Host "[release] Downloading $asset locally ..."
+      & $curlExe @curlArgs --output (Join-Path $localBundleDir $asset) "$baseUrl/$asset"
+      if ($LASTEXITCODE -ne 0) { throw "Local release bundle download failed (exit $LASTEXITCODE)." }
+      & $curlExe @curlArgs --output (Join-Path $localBundleDir "$asset.sha256") "$baseUrl/$asset.sha256"
+      if ($LASTEXITCODE -ne 0) { throw "Local checksum download failed (exit $LASTEXITCODE)." }
+      $shaText = [IO.File]::ReadAllText((Join-Path $localBundleDir "$asset.sha256"), [Text.Encoding]::UTF8).Trim()
+      $expectedHash = ($shaText -split '\s+')[0].ToLowerInvariant()
+      $actualHash = (Get-FileHash -LiteralPath (Join-Path $localBundleDir $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($actualHash -ne $expectedHash) { throw "Local bundle SHA-256 mismatch." }
+      Write-Host "[release] Local SHA-256 verified: $actualHash"
+      $uploadDir = (& ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "mktemp -d /var/tmp/pageberth-release.XXXXXX")
+      if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($uploadDir)) { throw "Could not create remote upload directory." }
+      $uploadDir = ($uploadDir | Select-Object -First 1).Trim()
+      Write-Host "[release] Uploading verified bundle to ${Server}:$uploadDir ..."
+      & scp -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -q (Join-Path $localBundleDir $asset) (Join-Path $localBundleDir "$asset.sha256") "${Server}:${uploadDir}/"
+      if ($LASTEXITCODE -ne 0) { throw "Failed to upload release bundle." }
+      $uploadComplete = $true
+    } finally {
+      if ($uploadDir -and -not $uploadComplete) {
+        & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "rm -rf '$uploadDir'" | Out-Null
+      }
+      if (Test-Path -LiteralPath $localBundleDir) { Remove-Item -LiteralPath $localBundleDir -Recurse -Force }
+    }
+  }
+
   Write-Host "[release] Deploying Pageberth $Version to $Server from GitHub Release ..."
   $remote = @'
 set -euo pipefail
@@ -34,16 +74,25 @@ ASSET="pageberth-${VERSION}-linux-x64.tar.gz"
 BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
 STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 BACKUP="/opt/superdoc-backup/release-${STAMP}.tgz"
-WORK="$(mktemp -d /var/tmp/pageberth-release.XXXXXX)"
+REUSE_UPLOADED_BUNDLE="__REUSE_UPLOAD__"
+if [ "$REUSE_UPLOADED_BUNDLE" = "1" ]; then
+  WORK="__UPLOAD_DIR__"
+else
+  WORK="$(mktemp -d /var/tmp/pageberth-release.XXXXXX)"
+fi
 
 cleanup() {
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
-echo "[1/6] Downloading ${ASSET} on the server from GitHub Release ..."
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET" "$BASE_URL/$ASSET"
-curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET.sha256" "$BASE_URL/$ASSET.sha256"
+if [ "$REUSE_UPLOADED_BUNDLE" = "1" ]; then
+  echo "[1/6] Using SHA-256 verified bundle uploaded to $WORK ..."
+else
+  echo "[1/6] Downloading ${ASSET} on the server from GitHub Release ..."
+  curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET" "$BASE_URL/$ASSET"
+  curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET.sha256" "$BASE_URL/$ASSET.sha256"
+fi
 
 echo "[2/6] Verifying SHA-256 ..."
 (cd "$WORK" && sha256sum -c "$ASSET.sha256")
@@ -115,10 +164,13 @@ fi
 echo "release deployed OK"
 printf '%s\n' "$health"
 '@
-  $remote = $remote.Replace("__VERSION__", $Version).Replace("`r`n", "`n")
+  $remote = $remote.Replace("__VERSION__", $Version).Replace("__REUSE_UPLOAD__", $useUploadedBundle).Replace("__UPLOAD_DIR__", $uploadDir).Replace("`r`n", "`n")
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remote))
   & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "echo $b64 | base64 -d | bash"
   if ($LASTEXITCODE -ne 0) {
+    if ($ViaLocal -and $uploadDir) {
+      & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "rm -rf '$uploadDir'" | Out-Null
+    }
     throw "Remote release deployment failed (exit $LASTEXITCODE). If activation failed, the previous runtime was restored from the server-side backup."
   }
   Write-Host "Done. Pageberth $Version is live at https://qujt.cn"

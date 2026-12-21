@@ -1,13 +1,132 @@
 param(
   [string]$Server = "admin@203.0.113.10",
   [string]$KeyPath = (Join-Path $env:USERPROFILE ".ssh\pageberth_deploy_ed25519"),
+  [string]$Version = "",
+  [switch]$FromSource,
   [switch]$InstallDeps
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+if (-not $FromSource) {
+  if ($InstallDeps) { throw "-InstallDeps is only valid with -FromSource; release bundles already include runtime dependencies." }
+
+  if ([string]::IsNullOrWhiteSpace($Version)) {
+    $pkgPath = Join-Path $root "package.json"
+    $pkgText = [IO.File]::ReadAllText($pkgPath, [Text.Encoding]::UTF8)
+    $pkgMatch = [regex]::Match($pkgText, '"version"\s*:\s*"([^"]+)"')
+    if (-not $pkgMatch.Success) { throw "Cannot read version from $pkgPath" }
+    $Version = $pkgMatch.Groups[1].Value
+  }
+  $Version = $Version.Trim()
+  if ($Version -match '^[vV]') { $Version = $Version.Substring(1) }
+  if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+    throw "Invalid version '$Version'. Use SemVer like 0.1.0 or 0.2.0-rc.1."
+  }
+
+  Write-Host "[release] Deploying Pageberth $Version to $Server from GitHub Release ..."
+  $remote = @'
+set -euo pipefail
+VERSION="__VERSION__"
+REPO="qujinting/pageberth"
+ASSET="pageberth-${VERSION}-linux-x64.tar.gz"
+BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
+STAMP="$(date +%Y%m%d-%H%M%S)-$$"
+BACKUP="/opt/superdoc-backup/release-${STAMP}.tgz"
+WORK="$(mktemp -d /var/tmp/pageberth-release.XXXXXX)"
+
+cleanup() {
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+echo "[1/6] Downloading ${ASSET} on the server from GitHub Release ..."
+curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET" "$BASE_URL/$ASSET"
+curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 --output "$WORK/$ASSET.sha256" "$BASE_URL/$ASSET.sha256"
+
+echo "[2/6] Verifying SHA-256 ..."
+(cd "$WORK" && sha256sum -c "$ASSET.sha256")
+
+echo "[3/6] Extracting and checking runtime bundle ..."
+mkdir -p "$WORK/unpacked"
+tar -xzf "$WORK/$ASSET" -C "$WORK/unpacked"
+RUNTIME="$WORK/unpacked/pageberth-${VERSION}-linux-x64"
+for required in package.json dist server-dist server-dist/index.js server-dist/backup.js node_modules; do
+  if [ ! -e "$RUNTIME/$required" ]; then
+    echo "Release bundle is missing required path: $required" >&2
+    exit 1
+  fi
+done
+
+echo "[4/6] Backing up current runtime to $BACKUP ..."
+sudo mkdir -p /opt/superdoc-backup
+sudo tar -czf "$BACKUP" -C /opt/superdoc dist server-dist node_modules package.json
+echo "previous release saved: $BACKUP"
+
+rollback_runtime() {
+  echo "health check or activation failed; restoring previous runtime from $BACKUP" >&2
+  sudo journalctl -u superdoc -n 40 --no-pager >&2 || true
+  sudo systemctl stop superdoc || true
+  sudo rm -rf /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules
+  sudo tar -xzf "$BACKUP" -C /opt/superdoc
+  sudo chown -R root:root /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules
+  sudo chown root:root /opt/superdoc/package.json
+  sudo chmod -R go-w /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules
+  sudo chmod go-w /opt/superdoc/package.json
+  sudo systemctl start superdoc
+}
+
+echo "[5/6] Stopping superdoc and activating Pageberth ${VERSION} ..."
+if ! sudo systemctl stop superdoc; then
+  echo "Could not stop superdoc; current runtime was left untouched." >&2
+  exit 1
+fi
+if ! {
+  sudo rm -rf /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules &&
+  sudo cp -a "$RUNTIME/dist" "$RUNTIME/server-dist" "$RUNTIME/node_modules" "$RUNTIME/package.json" /opt/superdoc/ &&
+  sudo chown -R root:root /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules &&
+  sudo chown root:root /opt/superdoc/package.json &&
+  sudo chmod -R go-w /opt/superdoc/dist /opt/superdoc/server-dist /opt/superdoc/node_modules &&
+  sudo chmod go-w /opt/superdoc/package.json &&
+  sudo systemctl start superdoc
+}; then
+  rollback_runtime
+  exit 1
+fi
+
+echo "[6/6] Waiting for /api/health to report version ${VERSION} ..."
+ok=0
+health=""
+for _ in $(seq 1 40); do
+  sleep 0.5
+  if health="$(curl -fsS --max-time 3 http://127.0.0.1:3100/api/health)" &&
+    grep -Fq '"ok":true' <<<"$health" &&
+    grep -Fq "\"version\":\"${VERSION}\"" <<<"$health"; then
+    ok=1
+    break
+  fi
+done
+if [ "$ok" != "1" ]; then
+  rollback_runtime
+  exit 1
+fi
+
+echo "release deployed OK"
+printf '%s\n' "$health"
+'@
+  $remote = $remote.Replace("__VERSION__", $Version).Replace("`r`n", "`n")
+  $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remote))
+  & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "echo $b64 | base64 -d | bash"
+  if ($LASTEXITCODE -ne 0) {
+    throw "Remote release deployment failed (exit $LASTEXITCODE). If activation failed, the previous runtime was restored from the server-side backup."
+  }
+  Write-Host "Done. Pageberth $Version is live at https://qujt.cn"
+  exit 0
+}
+
+Write-Host "[source] Building and deploying from the local source tree ..."
 $stage = Join-Path $root ".deploy-stage"
-$stageFull = $null
 
 Write-Host "[1/4] Building client and server bundles..."
 Push-Location $root

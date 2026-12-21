@@ -29,6 +29,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node.js 22 for native bundle smoke
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Validate release tag matches package.json
         shell: bash
         run: |
@@ -84,6 +89,10 @@ jobs:
             sha256sum "pageberth-${version}-linux-x64.tar.gz" > "pageberth-${version}-linux-x64.tar.gz.sha256"
           )
           ls -lh release
+
+      - name: Smoke test native linux-x64 bundle with host Node.js
+        shell: bash
+        run: bash deploy/smoke-native.sh "release/pageberth-${GITHUB_REF_NAME#v}-linux-x64.tar.gz" "${GITHUB_REF_NAME#v}"
 
       - name: Upload release bundle as workflow artifact
         uses: actions/upload-artifact@v4

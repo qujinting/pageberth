@@ -6,6 +6,10 @@ interface AuthState {
   loading: boolean;
   needsSetup: boolean;
   user: User | null;
+  features: {
+    adminConsole: boolean;
+    maxUploadBytes: number;
+  };
   refresh: () => Promise<void>;
   setUser: (u: User | null) => void;
   logout: () => Promise<void>;
@@ -15,16 +19,26 @@ const AuthContext = React.createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = React.useState(true);
-  const [needsSetup, setNeedsSetup] = React.useState(false);
-  const [user, setUser] = React.useState<User | null>(null);
+const [needsSetup, setNeedsSetup] = React.useState(false);
+const [user, setUser] = React.useState<User | null>(null);
+const [features, setFeatures] = React.useState({ adminConsole: false, maxUploadBytes: 10 * 1024 * 1024 });
 
   const refresh = React.useCallback(async () => {
     try {
-      const data = await api<{ needsSetup: boolean; user: User | null }>("/api/auth/status");
+      const data = await api<{
+        needsSetup: boolean;
+        user: User | null;
+        features?: { adminConsole?: boolean; maxUploadBytes?: number };
+      }>("/api/auth/status");
       setNeedsSetup(data.needsSetup);
       setUser(data.user);
+      setFeatures({
+        adminConsole: Boolean(data.features?.adminConsole),
+        maxUploadBytes: data.features?.maxUploadBytes || 10 * 1024 * 1024,
+      });
     } catch {
       setUser(null);
+      setFeatures({ adminConsole: false, maxUploadBytes: 10 * 1024 * 1024 });
     } finally {
       setLoading(false);
     }
@@ -41,11 +55,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       /* session is cleared locally regardless */
     }
     setUser(null);
+    setFeatures((f) => ({ ...f, adminConsole: false }));
   }, []);
 
   const value = React.useMemo(
-    () => ({ loading, needsSetup, user, refresh, setUser, logout }),
-    [loading, needsSetup, user, refresh, logout],
+    () => ({ loading, needsSetup, user, features, refresh, setUser, logout }),
+    [loading, needsSetup, user, features, refresh, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

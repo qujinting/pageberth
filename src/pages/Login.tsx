@@ -38,6 +38,8 @@ export default function Login() {
     try {
       const data = await api<{ user: User }>("/api/auth/login", { method: "POST", json: { email: email.trim(), password } });
       setUser(data.user);
+      // Refresh feature flags (admin console availability) together with the signed-in user.
+      await refresh();
       navigate(location.state?.from || "/app", { replace: true });
     } catch (err) {
       setError(errorMessage(err));

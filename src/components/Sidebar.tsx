@@ -18,6 +18,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings2,
   Sun,
   Trash2,
   Users,
@@ -196,7 +197,7 @@ export function Sidebar({
   onOpenMembers: () => void;
 }) {
   const ws = useWorkspace();
-  const { logout } = useAuth();
+  const { logout, features } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -573,6 +574,12 @@ export function Sidebar({
       )}
 
       <div className="sidebar-foot">
+        {ws.user.role === "admin" && features.adminConsole && (
+          <button type="button" className="side-tool-btn" onClick={() => navigate("/admin")}>
+            <Settings2 size={16} />
+            <span>系统管理</span>
+          </button>
+        )}
         {ws.user.role === "admin" && (
           <button type="button" className="side-tool-btn" onClick={onOpenMembers}>
             <Users size={16} />

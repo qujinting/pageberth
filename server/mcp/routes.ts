@@ -8,6 +8,7 @@ import { AI_BLOCK_DOCS, catalogueSummary, blockGuide } from "../ai/catalog";
 import { DocsError, createDocPage, listTemplates, readDoc, searchDocs } from "../ai/service";
 import { authenticateMcpAccessToken, authenticateMcpBearer, mcpResourceUrl, type McpPrincipal } from "./oauth";
 import { APP_VERSION } from "../version";
+import { getRuntimeSettings } from "../settings";
 
 const SERVER_INSTRUCTIONS = [
   "存念是当前授权用户的个人文档与存念写作规范的事实源。",
@@ -198,11 +199,10 @@ async function bridgeToWebReply(req: FastifyRequest, reply: FastifyReply, auth: 
 
 /** Register the authenticated Streamable HTTP MCP endpoint on the existing Fastify server. */
 export function registerMcp(app: FastifyInstance): void {
-  if (!config.mcpEnabled) {
-    app.log.info("Pageberth MCP endpoint is disabled (MCP_ENABLED=false)");
-    return;
-  }
   app.all("/mcp", async (req, reply) => {
+    if (!getRuntimeSettings().mcpEnabled) {
+      return reply.code(404).send({ error: "MCP_DISABLED", message: "管理员已停用 MCP 连接器端点" });
+    }
     const header = req.headers.authorization;
     const principal = authenticateMcpBearer(header);
     if (!principal) {

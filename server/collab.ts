@@ -2,6 +2,7 @@ import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { config } from "./config";
 import { db, now, type PageRow, type Role } from "./db";
+import { getRuntimeSettings } from "./settings";
 import { findShareByToken, parseCookies, randomId, userFromToken } from "./security";
 import { extractPlainTextFromDoc, extractPlainTextFromState, replaceDocFromState } from "./ytext";
 import {
@@ -30,7 +31,7 @@ export function insertVersionRecord(
     ).run(id, pageId, title || "未命名", buf, reason, createdBy, t, buf.length);
     const old = db
       .prepare("SELECT id FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?")
-      .all(pageId, config.versionLimit) as { id: string }[];
+      .all(pageId, getRuntimeSettings().versionLimit) as { id: string }[];
     const del = db.prepare("DELETE FROM page_versions WHERE id = ?");
     for (const row of old) del.run(row.id);
   })();
@@ -245,11 +246,12 @@ export const collabServer = new Server<CollabContext>({
           .prepare("SELECT state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
           .get(documentName) as { state: Buffer; created_at: number } | undefined;
         const same = latest ? Buffer.compare(Buffer.from(latest.state), state) === 0 : false;
+        const versionIntervalMs = getRuntimeSettings().versionIntervalMs;
         const due =
           !latest ||
-          config.versionIntervalMs === 0 ||
+          versionIntervalMs === 0 ||
           clientsCount === 0 ||
-          t - latest.created_at >= config.versionIntervalMs;
+          t - latest.created_at >= versionIntervalMs;
         if (!same && due) {
           const createdBy = (lastContext as any)?.userId ?? null;
           insertVersionRecord(documentName, page.title, state, "auto", createdBy);

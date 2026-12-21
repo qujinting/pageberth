@@ -42,6 +42,7 @@ import {
   getDiagnostics,
   recordHttpRequest,
   sanitizeDiagPath,
+  setDiagnosticsEnabled,
   startDiagnostics,
   stopDiagnostics,
   trackCollabTunnel,
@@ -55,6 +56,16 @@ import {
 import { registerOAuth, revokeAllUserOAuthTokens } from "./mcp/oauth";
 import { closeMcp, registerMcp } from "./mcp/routes";
 import { APP_VERSION } from "./version";
+import {
+  SettingError,
+  getRuntimeSettings,
+  listSettings,
+  resetRuntimeSetting,
+  updateRuntimeSetting,
+  writeAdminAudit,
+} from "./settings";
+import { getAdminOverview } from "./admin";
+import { bootstrapAdminIfConfigured } from "./bootstrap";
 
 class HttpError extends Error {
   constructor(
@@ -78,6 +89,18 @@ await app.register(multipart, {
   limits: { fileSize: config.maxUploadBytes, files: 1, fields: 8, parts: 12 },
 });
 await app.register(formbody);
+
+function formatBytesLimit(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function applyRuntimeSettings(): void {
+  setDiagnosticsEnabled(getRuntimeSettings().diagnosticsEnabled);
+}
 
 app.addHook("preHandler", async (req, reply) => {
   if (req.method !== "GET" && req.method !== "HEAD" && badOrigin(req.raw)) {
@@ -107,7 +130,7 @@ app.setErrorHandler((err: any, req, reply) => {
   }
   const code = String(err?.code || "");
   if (code === "FST_REQ_FILE_TOO_LARGE" || code === "FST_FILES_LIMIT" || /file size limit|too large/i.test(String(err?.message || ""))) {
-    return reply.code(413).send({ error: "FILE_TOO_LARGE", message: "图片大小超过 10 MB 限制" });
+    return reply.code(413).send({ error: "FILE_TOO_LARGE", message: `图片大小超过 ${formatBytesLimit(config.maxUploadBytes)} 限制` });
   }
   if (err?.statusCode === 400 || code.startsWith("FST_ERR_CTP")) {
     return reply.code(400).send({ error: "BAD_REQUEST", message: "请求格式有误" });
@@ -131,6 +154,12 @@ function requireOwner(req: FastifyRequest): UserRow {
   const user = requireUser(req);
   if (user.role !== "admin") throw new HttpError(403, "FORBIDDEN", "仅系统管理员可以执行此操作");
   return user;
+}
+
+/** Optional operations console: hidden entirely when ADMIN_CONSOLE_ENABLED is off, otherwise admin-only. */
+function requireAdminConsole(req: FastifyRequest): UserRow {
+  if (!config.adminConsoleEnabled) throw new HttpError(404, "NOT_FOUND", "接口不存在");
+  return requireOwner(req);
 }
 
 function livePage(pageId: string): PageRow {
@@ -438,7 +467,7 @@ function trashRootIds(ownerId?: string): string[] {
 
 /** Auto-purge pages that stayed in the recycle bin longer than the retention window. */
 async function purgeExpiredTrash(): Promise<{ batches: number; pages: number; assets: number }> {
-  const days = config.trashRetentionDays;
+  const days = getRuntimeSettings().trashRetentionDays;
   if (days <= 0) return { batches: 0, pages: 0, assets: 0 };
   const cutoff = now() - days * 24 * 60 * 60 * 1000;
   const roots = db
@@ -562,7 +591,9 @@ async function handleImageUpload(
   try {
     file = await req.file();
   } catch (e: any) {
-    if (e?.code === "FST_REQ_FILE_TOO_LARGE") throw new HttpError(413, "FILE_TOO_LARGE", "图片大小超过 10 MB 限制");
+    if (e?.code === "FST_REQ_FILE_TOO_LARGE") {
+      throw new HttpError(413, "FILE_TOO_LARGE", `图片大小超过 ${formatBytesLimit(config.maxUploadBytes)} 限制`);
+    }
     throw e;
   }
   if (!file) throw new HttpError(400, "FILE_REQUIRED", "请选择图片文件");
@@ -571,11 +602,15 @@ async function handleImageUpload(
     buf = await file.toBuffer();
   } catch (e: any) {
     if (e?.code === "FST_REQ_FILE_TOO_LARGE" || /file size limit|too large/i.test(String(e?.message || ""))) {
-      throw new HttpError(413, "FILE_TOO_LARGE", "图片大小超过 10 MB 限制");
+      throw new HttpError(413, "FILE_TOO_LARGE", `图片大小超过 ${formatBytesLimit(config.maxUploadBytes)} 限制`);
     }
     throw e;
   }
-  if (file.file?.truncated) throw new HttpError(413, "FILE_TOO_LARGE", "图片大小超过 10 MB 限制");
+  if (file.file?.truncated) throw new HttpError(413, "FILE_TOO_LARGE", `图片大小超过 ${formatBytesLimit(config.maxUploadBytes)} 限制`);
+  const effectiveUploadLimit = getRuntimeSettings().uploadMaxBytes;
+  if (buf.length > effectiveUploadLimit) {
+    throw new HttpError(413, "FILE_TOO_LARGE", `图片大小超过 ${formatBytesLimit(effectiveUploadLimit)} 限制`);
+  }
   if (!buf.length) throw new HttpError(400, "FILE_EMPTY", "图片文件为空");
   const kind = sniffImage(buf);
   if (!kind) throw new HttpError(415, "UNSUPPORTED_IMAGE", "仅支持 PNG、JPEG、WebP、GIF 图片");
@@ -632,10 +667,50 @@ app.get("/api/diagnostics", async (req) => {
   return getDiagnostics();
 });
 
+// ───────────────────────── optional operations console (admin only) ─────────────────────────
+
+app.get("/api/admin/overview", async (req) => {
+  requireAdminConsole(req);
+  return getAdminOverview(startedAt);
+});
+
+app.put("/api/admin/settings/:key", async (req) => {
+  const actor = requireAdminConsole(req);
+  const key = String((req.params as any).key || "");
+  try {
+    const setting = updateRuntimeSetting(key, body(req).value, actor);
+    applyRuntimeSettings();
+    return { setting, settings: listSettings() };
+  } catch (err) {
+    if (err instanceof SettingError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
+app.delete("/api/admin/settings/:key", async (req) => {
+  const actor = requireAdminConsole(req);
+  const key = String((req.params as any).key || "");
+  try {
+    const setting = resetRuntimeSetting(key, actor);
+    applyRuntimeSettings();
+    return { setting, settings: listSettings() };
+  } catch (err) {
+    if (err instanceof SettingError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
 app.get("/api/auth/status", async (req) => {
   const users = (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c;
   const user = userFromRequest(req.raw);
-  return { needsSetup: users === 0, user: user ? publicUser(user) : null };
+  return {
+    needsSetup: users === 0,
+    user: user ? publicUser(user) : null,
+    features: {
+      adminConsole: config.adminConsoleEnabled && user?.role === "admin",
+      maxUploadBytes: getRuntimeSettings().uploadMaxBytes,
+    },
+  };
 });
 
 app.post("/api/auth/setup", async (req, reply) => {
@@ -740,7 +815,7 @@ app.get("/api/members", async (req) => {
 });
 
 app.post("/api/members", async (req, reply) => {
-  requireOwner(req);
+  const actor = requireOwner(req);
   const b = body(req);
   const email = cleanText(b.email, 160).toLowerCase();
   const name = cleanText(b.name, 40);
@@ -763,11 +838,12 @@ app.post("/api/members", async (req, reply) => {
     t,
   );
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
+  writeAdminAudit(actor, "members.create", id, `创建账号 ${email}（${role}）`);
   return reply.code(201).send({ member: publicUser(user) });
 });
 
 app.patch("/api/members/:id", async (req, reply) => {
-  requireOwner(req);
+  const actor = requireOwner(req);
   const id = String((req.params as any).id);
   const target = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
   if (!target) throw new HttpError(404, "MEMBER_NOT_FOUND", "用户不存在");
@@ -789,6 +865,7 @@ app.patch("/api/members/:id", async (req, reply) => {
     if (roleChanged) disconnectAll();
   }
   const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
+  writeAdminAudit(actor, "members.update", id, `更新账号 ${target.email}：角色 ${target.role} → ${role}${b.signOutAll === true ? "，并强制下线" : ""}`);
   return reply.send({ member: publicUser(updated) });
 });
 
@@ -804,6 +881,7 @@ app.delete("/api/members/:id", async (req, reply) => {
   await purgeUserContent(id);
   db.prepare("DELETE FROM users WHERE id = ?").run(id);
   disconnectAll();
+  writeAdminAudit(me, "members.delete", id, `移除账号 ${target.email} 及其个人内容`);
   return reply.send({ ok: true, documentsDeleted: true });
 });
 
@@ -1176,8 +1254,8 @@ app.get("/api/pages/:id/versions", async (req) => {
     .all(pageId) as VersionRow[];
   return {
     versions: rows.map(versionMeta),
-    limit: config.versionLimit,
-    intervalMinutes: Math.max(1, Math.round(config.versionIntervalMs / 60000)),
+    limit: getRuntimeSettings().versionLimit,
+    intervalMinutes: Math.max(1, Math.round(getRuntimeSettings().versionIntervalMs / 60000)),
   };
 });
 
@@ -1247,7 +1325,7 @@ app.get("/api/trash", async (req) => {
     )
     .all(user.id) as { id: string; title: string; deleted_at: number; created_at: number; child_count: number }[];
   return {
-    retentionDays: config.trashRetentionDays,
+    retentionDays: getRuntimeSettings().trashRetentionDays,
     items: rows.map((r) => ({
       id: r.id,
       title: r.title,
@@ -1559,6 +1637,8 @@ if (fs.existsSync(indexHtml)) {
 // ───────────────────────── boot ─────────────────────────
 
 async function main() {
+  applyRuntimeSettings();
+  bootstrapAdminIfConfigured();
   // Ensure an existing database always has an owner before serving.
   const backfilled = backfillSearchIndex();
   if (backfilled > 0) console.log(`search index: backfilled ${backfilled} document(s)`);
@@ -1566,7 +1646,9 @@ async function main() {
   scheduleAllPublicExpiryTimers();
   await app.listen({ port: config.port, host: config.host });
   startDiagnostics(() => getCollabLiveRooms());
-  console.log(`Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}`);
+  console.log(
+    `Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}, uploadCeiling=${config.maxUploadBytes}, adminConsole=${config.adminConsoleEnabled ? "on" : "off"}`,
+  );
   // Recycle-bin retention: sweep on boot and every 6 hours; stale batches are purged with their orphaned assets.
   const sweep = () => {
     void purgeExpiredTrash()

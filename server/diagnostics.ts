@@ -933,6 +933,7 @@ function evaluateWarnings(sample: Record<string, unknown>): void {
 }
 
 function tick(): void {
+  if (!diagConfig.enabled) return;
   try {
     const sample = takeSample();
     lastLoggedSample = sample;
@@ -945,7 +946,7 @@ function tick(): void {
 }
 
 export function startDiagnostics(liveRooms: LiveRoomSampler): void {
-  if (sampler || !diagConfig.enabled) return;
+  if (sampler) return;
   sampler = liveRooms;
   metrics.started = true;
   metrics.lastAt = Date.now();
@@ -970,7 +971,14 @@ export function startDiagnostics(liveRooms: LiveRoomSampler): void {
     timer = setInterval(tick, Math.max(1000, diagConfig.intervalMs));
     timer.unref?.();
   }
-  console.log(`[diag] enabled interval=${diagConfig.intervalMs}ms cgroup=${cgroup ? "v2" : "n/a"}`);
+  console.log(
+    `[diag] ${diagConfig.enabled ? "enabled" : "disabled"} interval=${diagConfig.intervalMs}ms cgroup=${cgroup ? "v2" : "n/a"}`,
+  );
+}
+
+/** Runtime toggle (admin console). The sampler timer may already be armed and simply skips work while off. */
+export function setDiagnosticsEnabled(enabled: boolean): void {
+  diagConfig.enabled = enabled;
 }
 
 export function stopDiagnostics(): void {

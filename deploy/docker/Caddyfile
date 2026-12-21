@@ -1,0 +1,7 @@
+# Pageberth 可选一键 HTTPS 入口（docker compose --profile tls up -d）。
+# PAGEBERTH_DOMAIN 由 deploy/docker/.env 提供，例如 doc.example.com。
+# 把域名的 A/AAAA 记录指向这台机器，并放行 80、443（TCP 与 UDP）端口。
+{$PAGEBERTH_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3100
+}

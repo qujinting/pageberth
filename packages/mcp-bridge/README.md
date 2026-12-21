@@ -2,7 +2,7 @@
 
 存念（Pageberth）的本地 stdio MCP 桥接器。它把 DSH、Claude Code、Cursor、Codex 等只能启动本地进程的宿主，连接到**你自己部署的存念实例**。
 
-> npm 包名 `pageberth-mcp`、可执行名 `pageberth-mcp` 与版本 `0.1.0`。源码位于 `packages/mcp-bridge`，首次发布前需确认 registry 上的名称仍可用。
+> npm 包名 `pageberth-mcp`、可执行名 `pageberth-mcp` 与当前版本 `0.1.0`。已发布到 [npm](https://www.npmjs.com/package/pageberth-mcp)，源码位于 `packages/mcp-bridge`。
 
 ## 它做什么
 
@@ -20,13 +20,19 @@
 
 需要 Node.js 20 或更高版本。
 
-当前尚未发布到 npm，在仓库内可以直接运行源码（依赖已安装在仓库根目录）：
+已发布到 npm，可以直接用 `npx` 启动，无需克隆仓库或单独安装：
+
+```bash
+npx -y pageberth-mcp --url http://127.0.0.1:3100
+```
+
+在仓库内调试时也可以直接运行源码（先按仓库根目录的说明安装依赖）：
 
 ```bash
 node packages/mcp-bridge/bin/pageberth-mcp.js --url http://127.0.0.1:3100
 ```
 
-打包后在另一台机器验证（当前包名尚未发布）：
+验证本地打包产物：
 
 ```bash
 cd packages/mcp-bridge
@@ -34,15 +40,15 @@ npm pack
 npx -y ./pageberth-mcp-0.1.0.tgz --url https://docs.example.com
 ```
 
-在 DSH 的“添加 MCP 服务器 → 本地命令”中填写：
+在 DSH 的“添加 MCP 服务器 → 本地命令”中推荐填写：
 
 ```text
 名称：存念
-启动命令：pageberth-mcp
-参数：--url  https://docs.example.com
+启动命令：npx
+参数：-y pageberth-mcp --url https://docs.example.com
 ```
 
-正式发布后也可以把启动命令设为 `npx -y pageberth-mcp`；在本机源码验收时则使用 `node` 加 `packages/mcp-bridge/bin/pageberth-mcp.js` 的绝对路径。
+已全局安装 `pageberth-mcp` 时，启动命令也可以直接填 `pageberth-mcp`、参数填 `--url https://docs.example.com`。在本机验收源码时则使用 `node` 加 `packages/mcp-bridge/bin/pageberth-mcp.js` 的绝对路径。
 
 首次使用会打开浏览器：若尚未登录先登录存念；随后看到授权页，确认允许“读取可读文档、搜索与写作规范”和“创建新的原生页面”。授权完成后浏览器提示成功，终端对应的 MCP 工具即可使用。
 

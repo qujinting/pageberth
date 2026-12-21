@@ -23,7 +23,7 @@
 
 ## 存念是什么
 
-**存念（Pageberth）** 是一个面向个人的纯网页端文档与块编辑器（当前版本 **v3**）。它把「写下来」这件事做得轻盈、专注：打开浏览器就能写，每一页只属于创建者本人；需要给别人看时，再把单个页面作为公开只读链接分享出去，随时可以收回。
+**存念（Pageberth）** 是一个面向个人的纯网页端文档与块编辑器（当前版本 **v0.1.0**）。它把「写下来」这件事做得轻盈、专注：打开浏览器就能写，每一页只属于创建者本人；需要给别人看时，再把单个页面作为公开只读链接分享出去，随时可以收回。
 
 纯网页，无需安装客户端 · 适配桌面与移动端 · 浅色 / 深色主题 · 数据落在你自己的 SQLite 与磁盘 / OSS
 
@@ -73,15 +73,18 @@
 
 ## 三步自托管
 
-只需要 Docker Engine 24+ 与 Docker Compose v2，无需预装 Node.js、PostgreSQL 或 Redis：
+只需要 Docker Engine 24+ 与 Docker Compose v2，无需预装 Node.js、pnpm、PostgreSQL 或 Redis。默认拉取 GitHub Container Registry（GHCR）上的多架构预构建镜像，在自己的机器上不再需要安装依赖或编译：
 
 ```bash
 cd deploy/docker
 cp .env.example .env
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-等待 `docker compose ps` 显示 `app` 为 `healthy` 后，打开 `http://localhost:3100/setup` 创建第一个管理员。首次启动自动生成并持久化会话密钥；应用与自动备份共用一个 `pageberth-data` 数据卷，默认每日生成经完整性校验的 SQLite 在线快照。
+默认镜像同时提供 `linux/amd64` 与 `linux/arm64`。等待 `docker compose ps` 显示 `app` 为 `healthy` 后，打开 `http://localhost:3100/setup` 创建第一个管理员。首次启动自动生成并持久化会话密钥；应用与自动备份共用一个 `pageberth-data` 数据卷，默认每日生成经完整性校验的 SQLite 在线快照。
+
+改了源码想自己构建时执行 `docker compose up -d --build`，仍可从本地源码重建；生产环境建议在 `.env` 用 `PAGEBERTH_IMAGE` 固定版本标签。
 
 - 想让 AI 连接自己的文档？看 [AI 连接（MCP）](docs/MCP连接器.md)：MCP 跟着自部署实例走，首次在浏览器点一次“允许”，不需要手动复制令牌。
 - 不确定选哪种方式（Docker / 原生 systemd / 源码开发）？看 [部署方案对比](docs/部署方案对比.md)
@@ -104,6 +107,7 @@ docker compose up -d --build
 | 隐私边界与权限规则 | [权限模型](docs/权限模型.md) |
 | 选择部署方式、Docker 自托管 | [部署方案对比](docs/部署方案对比.md) · [自部署指南](docs/自部署指南.md) |
 | 本地开发、技术栈、目录结构、数据库升级 | [开发指南](docs/开发指南.md) · [环境变量示例](.env.example) |
+| 版本号规则、什么时候升版、tag 与发布节奏 | [版本发布规范](docs/版本发布规范.md) |
 | AI 连接、MCP 工具、浏览器授权与原生块写作规范 | [MCP 连接器](docs/MCP连接器.md) · [本地桥接器](packages/mcp-bridge/README.md) |
 | 原生生产部署、发布、备份与恢复 | [生产部署与运维](docs/生产部署与运维.md) |
 | 架构设计与未来演进 | [技术选型](docs/技术选型.md) · [自部署与演进路线图](docs/自部署与演进路线图.md) |

@@ -1,0 +1,221 @@
+# 版本化发布：推送 vX.Y.Z（或带预发布后缀的 SemVer）tag 后执行。
+#
+#   smoke           构建 linux/amd64 镜像并跑一次完整冒烟，同时导出 linux-x64 离线运行包
+#   publish-images  通过 Buildx/QEMU 构建 linux/amd64 + linux/arm64，推送 GHCR
+#   github-release  仅在镜像发布成功后创建/更新 GitHub Release 并附带离线运行包
+#
+# tag 必须与根 package.json 的 version 一致（例如 version=0.1.0 → tag v0.1.0）。
+# 使用 GitHub 自动签发的 GITHUB_TOKEN，无需在仓库里保存 PAT 或 registry 密码。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Smoke test and linux-x64 bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate release tag matches package.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "::error::Release tag must be SemVer like v0.1.0 or v0.2.0-rc.1, got: $tag"
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$tag" != "v${version}" ]]; then
+            echo "::error::Release tag $tag does not match package.json version ${version}; expected v${version}"
+            exit 1
+          fi
+          echo "Release version ${version} matches tag ${tag}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: pageberth:ci
+          cache-from: type=gha,scope=pageberth
+          cache-to: type=gha,scope=pageberth,mode=max
+
+      - name: Run container smoke test
+        env:
+          PAGEBERTH_IMAGE: pageberth:ci
+        run: bash deploy/docker/smoke-test.sh
+
+      - name: Assemble linux-x64 runtime bundle
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          stage="release/pageberth-${version}-linux-x64"
+          mkdir -p "$stage"
+          cid="$(docker create pageberth:ci)"
+          trap 'docker rm -v "$cid" >/dev/null 2>&1 || true' EXIT
+          # 运行镜像里就是经过冒烟的 dist/、server-dist/、node_modules/、package.json。
+          for item in package.json node_modules dist server-dist; do
+            docker cp "$cid:/app/$item" "$stage/"
+          done
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt "$stage/"
+          tar -C release -czf "release/pageberth-${version}-linux-x64.tar.gz" "pageberth-${version}-linux-x64"
+          (
+            cd release
+            sha256sum "pageberth-${version}-linux-x64.tar.gz" > "pageberth-${version}-linux-x64.tar.gz.sha256"
+          )
+          ls -lh release
+
+      - name: Upload release bundle as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pageberth-${{ github.ref_name }}-linux-x64
+          path: |
+            release/*.tar.gz
+            release/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-images:
+    name: Publish multi-architecture image to GHCR
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # 需要完整 tag 列表来判断当前正式版是否为最高版本，避免维护分支补丁把 latest 回退。
+          fetch-depth: 0
+
+      - name: Validate release tag and compute image tags
+        id: tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "::error::Release tag must be SemVer like v0.1.0 or v0.2.0-rc.1, got: $tag"
+            exit 1
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          short_sha="${GITHUB_SHA::7}"
+          tags="${image}:${tag},${image}:sha-${short_sha}"
+          # 只有当前最高的正式版本更新 latest；预发布与较旧维护分支的补丁不覆盖。
+          highest_stable="$(git tag --list | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$tag" == "$highest_stable" ]]; then
+            tags="${tags},${image}:latest"
+          fi
+          {
+            echo "image=${image}"
+            echo "tags=${tags}"
+            echo "version=${tag#v}"
+            echo "sha_tag=sha-${short_sha}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing tags: $tags"
+
+      - name: Set up QEMU for arm64
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push linux/amd64 + linux/arm64
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deploy/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=Pageberth
+            org.opencontainers.image.description=Self-hosted personal document and block editor
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+          cache-from: type=gha,scope=pageberth
+          cache-to: type=gha,scope=pageberth,mode=max
+
+      - name: Write release summary
+        env:
+          IMAGE: ${{ steps.tags.outputs.image }}
+          SHA_TAG: ${{ steps.tags.outputs.sha_tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### Published container image"
+            echo
+            echo "- Image: \`${IMAGE}\`"
+            echo "- Version tag: \`${GITHUB_REF_NAME}\`"
+            echo "- Commit tag: \`${SHA_TAG}\`"
+            echo "- Digest: \`${DIGEST}\`"
+            echo "- Platforms: \`linux/amd64\`, \`linux/arm64\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    name: Publish GitHub Release with linux-x64 bundle
+    needs:
+      - smoke
+      - publish-images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download runtime bundle artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pageberth-${{ github.ref_name }}-linux-x64
+          path: release
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          files=(release/*)
+          ls -lh "${files[@]}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            args=(--title "Pageberth ${TAG}" --generate-notes --verify-tag)
+            if [[ "$TAG" == *-* ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$TAG" "${args[@]}" "${files[@]}"
+          fi

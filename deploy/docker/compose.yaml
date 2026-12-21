@@ -2,6 +2,10 @@
 #
 #   cd deploy/docker
 #   cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
+#   docker compose pull       # 拉取 GHCR 预构建镜像（linux/amd64 或 linux/arm64）
+#   docker compose up -d
+#
+# 开发者从源码构建：
 #   docker compose up -d --build
 #
 # 详细说明见 docs/自部署指南.md。
@@ -10,7 +14,7 @@ name: pageberth
 
 services:
   app:
-    image: ${PAGEBERTH_IMAGE:-pageberth:local}
+    image: ${PAGEBERTH_IMAGE:-ghcr.io/qujinting/pageberth:latest}
     # 只有 app 声明 build：backup 复用同一个镜像标签，避免 Compose 把同一份镜像并行构建两次
     # （小内存服务器上会白白多出一份构建峰值）。
     build:
@@ -64,7 +68,7 @@ services:
   # 启动 60 秒后做第一次 WAL 一致的在线备份（SQLite backup API + integrity_check），
   # 之后默认每 24 小时一次，按 BACKUP_KEEP 自动清理旧的自动备份。
   backup:
-    image: ${PAGEBERTH_IMAGE:-pageberth:local}
+    image: ${PAGEBERTH_IMAGE:-ghcr.io/qujinting/pageberth:latest}
     restart: unless-stopped
     init: true
     # backup 与 app 共用同一镜像，因此会继承镜像里的 HEALTHCHECK（探测 3100 端口的应用健康接口）。

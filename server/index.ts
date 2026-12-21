@@ -54,6 +54,7 @@ import {
 } from "./publicValidity";
 import { registerOAuth, revokeAllUserOAuthTokens } from "./mcp/oauth";
 import { closeMcp, registerMcp } from "./mcp/routes";
+import { APP_VERSION } from "./version";
 
 class HttpError extends Error {
   constructor(
@@ -604,7 +605,6 @@ async function handleImageUpload(
 
 // ───────────────────────── health / auth ─────────────────────────
 
-const APP_VERSION = "3.0.0";
 const startedAt = Date.now();
 
 app.get("/api/health", async (_req, reply) => {

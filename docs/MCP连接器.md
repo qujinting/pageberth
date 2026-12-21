@@ -32,7 +32,7 @@
 
 ## 默认体验：浏览器点一次允许
 
-1. 用户在连接器里配置本地桥接器命令 `pageberth-mcp --url https://docs.example.com`，或直接填写远程地址 `https://docs.example.com/mcp`。桥接器源码在当前仓库的 `packages/mcp-bridge`，包名 `pageberth-mcp`；尚未发布到 npm 时用 `node packages/mcp-bridge/bin/pageberth-mcp.js --url …` 或本地打包的 tgz 启动。
+1. 用户在连接器里配置本地桥接器命令 `npx -y pageberth-mcp --url https://docs.example.com`（npm 已发布 `pageberth-mcp@0.1.0`，也可安装后直接运行 `pageberth-mcp --url …`），或直接填写远程地址 `https://docs.example.com/mcp`。桥接器源码在当前仓库的 `packages/mcp-bridge`；本地源码调试可用 `node packages/mcp-bridge/bin/pageberth-mcp.js --url …` 或本地打包的 tgz 启动。
 2. 首次使用，桥接器发现本机没有该实例的有效授权，打开浏览器并启动 `127.0.0.1` 临时回调端口（标准 Authorization Code + PKCE S256）。
 3. 存念授权页使用当前实例的登录会话；未登录时先登录。页面明确列出：
    - `docs.read`：读取可读文档列表、搜索标题与正文、读取原文、模板和写作规范；
@@ -105,5 +105,5 @@
 - 仍是个人文档模型：当前可读列表就是令牌所属用户自己的正常页面，管理员没有越权查看。公开只读分享链接不自动加入列表。
 - 首版检索沿用现有 SQLite 关键词搜索，不是语义检索。
 - 首版未提供后台在线编辑 AI 文档的 UI；AI 文档跟随后端版本发布，目录版本是文档内容的哈希。以后可加数据库覆盖文本，schema 仍从块定义生成。
-- 匿名只读、手动 PAT 管理页、独立二进制安装包、npm 正式发布及大厂连接器目录上架尚未纳入本次首版。
-- 桥接器包名与可执行名均为 `pageberth-mcp`，尚未发布到 npm；正式 `npm publish` 前需确认 registry 上名称仍可用。桥接器自有代码已采用 MIT License，两个直接运行时依赖适用 Apache-2.0。
+- 匿名只读、手动 PAT 管理页、独立二进制安装包及大厂连接器目录上架尚未纳入本次首版。
+- 桥接器包名与可执行名均为 `pageberth-mcp`，已发布到 npm，当前版本为 [`0.1.0`](https://www.npmjs.com/package/pageberth-mcp)。桥接器自有代码已采用 MIT License，两个直接运行时依赖适用 Apache-2.0。

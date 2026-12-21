@@ -7,6 +7,7 @@ import { AuthoringError } from "../ai/html-to-blocks";
 import { AI_BLOCK_DOCS, catalogueSummary, blockGuide } from "../ai/catalog";
 import { DocsError, createDocPage, listTemplates, readDoc, searchDocs } from "../ai/service";
 import { authenticateMcpAccessToken, authenticateMcpBearer, mcpResourceUrl, type McpPrincipal } from "./oauth";
+import { APP_VERSION } from "../version";
 
 const SERVER_INSTRUCTIONS = [
   "存念是当前授权用户的个人文档与存念写作规范的事实源。",
@@ -26,7 +27,7 @@ const fail = (error: string, message: string, extra?: Record<string, unknown>) =
 function buildServer(authInfo?: AuthInfo): McpServer {
   const principal: McpPrincipal | null = authInfo?.token ? authenticateMcpAccessToken(authInfo.token) : null;
   const server = new McpServer(
-    { name: "存念", version: "0.1.0", title: "存念个人文档" },
+    { name: "存念", version: APP_VERSION, title: "存念个人文档" },
     { instructions: SERVER_INSTRUCTIONS },
   );
 

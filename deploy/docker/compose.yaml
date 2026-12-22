@@ -48,12 +48,13 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-管理员}
-      # 可选：关闭同进程管理后台（/admin 入口与 /api/admin/* 均不可用）。默认开启，仅系统管理员可访问。
+      # 可选：关闭独立管理后台（/admin 入口与 /api/admin/* 均不可用）。默认开启，仅系统管理员可访问。
       ADMIN_CONSOLE_ENABLED: ${ADMIN_CONSOLE_ENABLED:-true}
       # 部署期图片上传硬天花板（字节）。后台只能把有效上限调低到不超过它；留空使用 10 MiB 默认值。
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-}
-      # 图片存储：local（默认，写数据卷）| oss（阿里云 OSS 私有桶）
-      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      # 运行期写入目标在 /admin/storage 管理（默认本地）。这里留空表示不锁定；
+      # 仅旧部署升级时可显式设置 STORAGE_DRIVER=local|oss 与 OSS_*，首次启动会导入并锁定写入目标。
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-}
       OSS_REGION: ${OSS_REGION:-oss-cn-qingdao}
       OSS_BUCKET: ${OSS_BUCKET:-}
       OSS_ENDPOINT: ${OSS_ENDPOINT:-}
@@ -90,14 +91,8 @@ services:
     environment:
       NODE_ENV: production
       DATA_DIR: /app/data
-      # backup.js 需要知道存储驱动：local 时同时归档 uploads/，oss 时只备份 SQLite 并提示对象在外部桶。
-      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
-      # oss 模式下配置校验需要 OSS 基本项（备份程序不会访问桶；对象备份由桶版本控制/桶备份负责）。
-      OSS_REGION: ${OSS_REGION:-oss-cn-qingdao}
-      OSS_BUCKET: ${OSS_BUCKET:-}
-      OSS_ENDPOINT: ${OSS_ENDPOINT:-}
-      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
-      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
+      # 备份程序不需要存储凭据：始终归档本地 uploads/（历史本地图片可能与 OSS 图片共存）；
+      # OSS 对象由各自桶的版本控制或桶备份负责。
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BOOT_DELAY_SECONDS: ${BOOT_DELAY_SECONDS:-60}

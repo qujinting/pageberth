@@ -50,6 +50,10 @@ export interface Overview {
     localUploads: { files: number; bytes: number };
     oss: { region: string; bucket: string; endpoint: string | null } | null;
     uploadCeilingBytes: number;
+    writeBackendId?: string;
+    writeBackendName?: string;
+    envLocked?: "local" | "oss" | null;
+    backendCount?: number;
   };
   database: {
     ok: boolean;
@@ -113,6 +117,33 @@ export interface ProjectListResponse {
 export type AdminUser = User;
 export type AdminRole = Role;
 
+export interface StorageBackend {
+  id: string;
+  name: string;
+  kind: "oss";
+  region: string;
+  bucket: string;
+  endpoint: string;
+  accessKeyHint: string;
+  origin: "admin" | "env";
+  assetCount: number;
+  assetBytes: number;
+  isWriteTarget: boolean;
+  lastTestAt: number | null;
+  lastTestOk: boolean | null;
+  lastTestError: string | null;
+  createdAt: number;
+}
+
+export interface StorageAdminView {
+  envLocked: "local" | "oss" | null;
+  writeBackendId: string;
+  writeKind: "local" | "oss";
+  writeLabel: string;
+  local: { id: "local"; name: string; kind: "local"; assetCount: number; assetBytes: number };
+  backends: StorageBackend[];
+}
+
 const MB = 1024 * 1024;
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -151,5 +182,9 @@ export const ACTION_LABEL: Record<string, string> = {
   "members.delete": "移除账号",
   "projects.suspend": "停用项目",
   "projects.restore": "恢复项目",
+  "storage.create": "新增 OSS 配置",
+  "storage.test": "测试 OSS 连接",
+  "storage.target": "切换图片写入目标",
+  "storage.delete": "删除 OSS 配置",
   "bootstrap.admin": "自动引导管理员",
 };

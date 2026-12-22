@@ -5,6 +5,7 @@ import { db } from "./db";
 import { listAdminAudit, listSettings, writeAdminAudit, type AdminActor } from "./settings";
 import { APP_VERSION } from "./version";
 import { sha256Hex } from "./security";
+import { getStorageAdminView } from "./storage";
 
 function fileSize(file: string): number | null {
   try {
@@ -104,6 +105,8 @@ export function getAdminOverview(startedAt: number) {
   const localUploads = dirStats(config.uploadsDir);
   const dbFileBytes = fileSize(config.dbPath) ?? 0;
   const walBytes = fileSize(`${config.dbPath}-wal`) ?? 0;
+  const storageView = getStorageAdminView();
+  const activeOss = storageView.writeKind === "oss" ? storageView.backends.find((b) => b.isWriteTarget) || null : null;
 
   return {
     generatedAt: Date.now(),
@@ -118,10 +121,14 @@ export function getAdminOverview(startedAt: number) {
       heapUsedBytes: memory.heapUsed,
     },
     storage: {
-      driver: config.storageDriver,
+      driver: storageView.writeKind,
       localUploads,
-      oss: config.storageDriver === "oss" ? { region: config.oss.region, bucket: config.oss.bucket, endpoint: config.oss.endpoint || null } : null,
+      oss: activeOss ? { region: activeOss.region, bucket: activeOss.bucket, endpoint: activeOss.endpoint || null } : null,
       uploadCeilingBytes: config.maxUploadBytes,
+      writeBackendId: storageView.writeBackendId,
+      writeBackendName: storageView.writeLabel,
+      envLocked: storageView.envLocked,
+      backendCount: storageView.backends.length,
     },
     database: {
       ok: dbOk,
@@ -137,7 +144,7 @@ export function getAdminOverview(startedAt: number) {
       latest: snapshotFiles[0] ?? null,
       keep: positiveIntEnv("BACKUP_KEEP", 14),
       intervalSeconds: positiveIntEnv("BACKUP_INTERVAL_SECONDS", 86400),
-      coversLocalUploads: config.storageDriver === "local",
+      coversLocalUploads: true,
     },
     settings: listSettings(),
     audit: listAdminAudit(20),

@@ -8,9 +8,9 @@ import { config } from "./config";
  * Standalone backup command, run by the native backup timer and Docker backup guard:
  *   node server-dist/backup.js
  * Creates a WAL-safe SQLite snapshot via SQLite's backup API, verifies integrity and prunes
- * old auto snapshots. With STORAGE_DRIVER=local it also writes a matching tar.gz archive of
- * data/uploads/ so one snapshot can restore both metadata and images. OSS objects stay in the
- * bucket (versioning / bucket backup is the operator's responsibility).
+ * old auto snapshots. It also writes a matching tar.gz archive of data/uploads/ because local
+ * images may coexist with OSS-backed images in runtime-configurable storage. OSS objects stay
+ * in their buckets (versioning / bucket backup is the operator's responsibility).
  *
  * Restore (stop the app first):
  *   node server-dist/backup.js --restore <snapshot.sqlite | snapshot-basename>
@@ -60,6 +60,7 @@ function runTar(args: string[], label: string): string {
 function createUploadsArchive(sqliteName: string): { name: string; bytes: number; files: number } {
   const name = uploadsArchiveName(sqliteName);
   const dest = path.join(backupsDir(), name);
+  fs.mkdirSync(config.uploadsDir, { recursive: true });
   const files = countFiles(config.uploadsDir);
   try {
     runTar(["-czf", dest, "-C", config.uploadsDir, "."], "archive local uploads");
@@ -123,18 +124,16 @@ async function createBackup(): Promise<void> {
   }
 
   let uploads: { name: string; bytes: number; files: number } | null = null;
-  if (config.storageDriver === "local") {
+  try {
+    uploads = createUploadsArchive(filename);
+  } catch (err) {
+    // Never report a successful backup when local images may exist but their archive is missing.
     try {
-      uploads = createUploadsArchive(filename);
-    } catch (err) {
-      // Never report a successful local-mode backup when the matching image archive is missing.
-      try {
-        fs.unlinkSync(dest);
-      } catch {
-        /* ignore */
-      }
-      throw err;
+      fs.unlinkSync(dest);
+    } catch {
+      /* ignore */
     }
+    throw err;
   }
 
   const keep = Math.max(2, Number(process.env.BACKUP_KEEP) || 14);
@@ -179,7 +178,7 @@ async function createBackup(): Promise<void> {
 
   const uploadsSummary = uploads
     ? `uploads=${uploads.name} uploadsBytes=${uploads.bytes} uploadsFiles=${uploads.files}`
-    : "uploads=external";
+    : "uploads=archive-failed";
   console.log(
     `backup ok file=${filename} bytes=${fs.statSync(dest).size} pages=${counts.pages} users=${counts.users} versions=${counts.versions} integrity=${String(integrity)} kept=${Math.min(autoFiles.length, keep)} ${uploadsSummary}`,
   );

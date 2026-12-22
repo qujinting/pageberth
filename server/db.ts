@@ -170,6 +170,32 @@ CREATE TABLE IF NOT EXISTS admin_audit_log (
   detail TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS storage_backends (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'oss' CHECK (kind IN ('oss')),
+  region TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  endpoint TEXT NOT NULL DEFAULT '',
+  internal_endpoint TEXT NOT NULL DEFAULT '',
+  credentials_enc TEXT NOT NULL,
+  access_key_hint TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'admin' CHECK (origin IN ('admin','env')),
+  created_by TEXT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_test_at INTEGER NULL,
+  last_test_ok INTEGER NULL,
+  last_test_error TEXT NULL
+);
+
+CREATE TABLE IF NOT EXISTS storage_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  write_backend_id TEXT NOT NULL DEFAULT 'local',
+  updated_by TEXT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 db.exec(INITIAL_SCHEMA);
@@ -189,6 +215,13 @@ function fallbackOwnerId(): string | null {
     .prepare("SELECT id FROM users ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at ASC LIMIT 1")
     .get() as { id: string } | undefined;
   return row?.id ?? null;
+}
+
+// v4 migration: each asset records the storage backend that received its bytes. Existing rows
+// default to local here; the storage runtime reassigns them to the imported env OSS profile when
+// upgrading an instance that previously ran with STORAGE_DRIVER=oss.
+if (!tableColumns("assets").has("storage_backend_id")) {
+  db.exec("ALTER TABLE assets ADD COLUMN storage_backend_id TEXT NOT NULL DEFAULT 'local'");
 }
 
 // v3 migration: collapse owner/editor/viewer into admin/member. Existing editors and viewers
@@ -305,6 +338,7 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_hash ON oauth_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client ON oauth_tokens(user_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_assets_backend ON assets(storage_backend_id);
 `);
 
 db.pragma("foreign_keys = ON");
@@ -355,6 +389,7 @@ export interface ShareRow {
 export interface AssetRow {
   id: string;
   object_key: string;
+  storage_backend_id: string;
   original_name: string;
   mime: string;
   size_bytes: number;

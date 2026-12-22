@@ -27,7 +27,24 @@ import {
   userFromToken,
   verifyPassword,
 } from "./security";
-import { deleteObject, newAssetKey, putObject, readLocalObject, readObject, signedObjectUrl, sniffImage } from "./storage";
+import {
+  StorageError,
+  createOssBackend,
+  deleteObject,
+  deleteOssBackend,
+  ensureStorageRuntimeInitialized,
+  getBackendKind,
+  getStorageAdminView,
+  getWriteTarget,
+  newAssetKey,
+  putObject,
+  readLocalObject,
+  readObject,
+  setStorageWriteTarget,
+  signedObjectUrl,
+  sniffImage,
+  testOssBackend,
+} from "./storage";
 import {
   applyRestoredState,
   broadcastToPage,
@@ -69,6 +86,8 @@ import {
 } from "./settings";
 import { AdminProjectError, getAdminOverview, listAdminProjects, setAdminProjectStatus } from "./admin";
 import { bootstrapAdminIfConfigured } from "./bootstrap";
+
+ensureStorageRuntimeInitialized();
 
 class HttpError extends Error {
   constructor(
@@ -385,7 +404,7 @@ const TRASH_ROOT_CONDITION = "deleted_at IS NOT NULL AND (deleted_batch = id OR 
 async function purgeTrashRoots(rootIds: string[], ownerId?: string): Promise<{ pages: number; assets: number }> {
   let pagesDeleted = 0;
   let assetsDeleted = 0;
-  const objectKeys: string[] = [];
+  const objectKeys: Array<{ key: string; backendId: string }> = [];
   db.transaction(() => {
     for (const rootId of rootIds) {
       const rows = (
@@ -406,17 +425,19 @@ async function purgeTrashRoots(rootIds: string[], ownerId?: string): Promise<{ p
       for (const a of linked) {
         const stillUsed = db.prepare("SELECT 1 AS ok FROM page_assets WHERE asset_id = ? LIMIT 1").get(a.id);
         if (stillUsed) continue;
-        const asset = db.prepare("SELECT object_key FROM assets WHERE id = ?").get(a.id) as { object_key: string } | undefined;
+        const asset = db.prepare("SELECT object_key, storage_backend_id FROM assets WHERE id = ?").get(a.id) as
+          | { object_key: string; storage_backend_id: string }
+          | undefined;
         if (!asset) continue;
         db.prepare("DELETE FROM assets WHERE id = ?").run(a.id);
-        objectKeys.push(asset.object_key);
+        objectKeys.push({ key: asset.object_key, backendId: asset.storage_backend_id || "local" });
         assetsDeleted += 1;
       }
     }
   })();
-  for (const key of objectKeys) {
+  for (const { key, backendId } of objectKeys) {
     try {
-      await deleteObject(key);
+      await deleteObject(key, backendId);
     } catch (e) {
       app.log.warn({ err: e }, "failed to remove orphaned asset from object storage");
     }
@@ -428,7 +449,7 @@ async function purgeTrashRoots(rootIds: string[], ownerId?: string): Promise<{ p
 async function purgeUserContent(userId: string): Promise<{ pages: number; assets: number }> {
   let pagesDeleted = 0;
   let assetsDeleted = 0;
-  const objectKeys: string[] = [];
+  const objectKeys: Array<{ key: string; backendId: string }> = [];
   db.transaction(() => {
     const rows = db.prepare("SELECT id FROM pages WHERE owner_id = ?").all(userId) as { id: string }[];
     if (!rows.length) return;
@@ -442,16 +463,18 @@ async function purgeUserContent(userId: string): Promise<{ pages: number; assets
     for (const a of linked) {
       const stillUsed = db.prepare("SELECT 1 AS ok FROM page_assets WHERE asset_id = ? LIMIT 1").get(a.id);
       if (stillUsed) continue;
-      const asset = db.prepare("SELECT object_key FROM assets WHERE id = ?").get(a.id) as { object_key: string } | undefined;
+      const asset = db.prepare("SELECT object_key, storage_backend_id FROM assets WHERE id = ?").get(a.id) as
+        | { object_key: string; storage_backend_id: string }
+        | undefined;
       if (!asset) continue;
       db.prepare("DELETE FROM assets WHERE id = ?").run(a.id);
-      objectKeys.push(asset.object_key);
+      objectKeys.push({ key: asset.object_key, backendId: asset.storage_backend_id || "local" });
       assetsDeleted += 1;
     }
   })();
-  for (const key of objectKeys) {
+  for (const { key, backendId } of objectKeys) {
     try {
-      await deleteObject(key);
+      await deleteObject(key, backendId);
     } catch (e) {
       app.log.warn({ err: e }, "failed to remove orphaned asset from object storage");
     }
@@ -549,10 +572,18 @@ function requireShare(req: FastifyRequest): ShareAuth {
 
 async function sendAsset(req: FastifyRequest, reply: FastifyReply, asset: AssetRow) {
   const inline = (req.query as any)?.inline === "1" || (req.query as any)?.raw === "1";
-  if (config.storageDriver === "oss" && !inline) {
+  const backendId = asset.storage_backend_id || "local";
+  let kind: "local" | "oss";
+  try {
+    kind = getBackendKind(backendId);
+  } catch (e) {
+    reply.log.error(e);
+    throw new HttpError(502, "STORAGE_ERROR", "图片存储服务暂时不可用");
+  }
+  if (kind === "oss" && !inline) {
     let url: string;
     try {
-      url = signedObjectUrl(asset.object_key, 300);
+      url = signedObjectUrl(asset.object_key, 300, backendId);
     } catch (e) {
       reply.log.error(e);
       throw new HttpError(502, "STORAGE_ERROR", "图片存储服务暂时不可用");
@@ -565,9 +596,9 @@ async function sendAsset(req: FastifyRequest, reply: FastifyReply, asset: AssetR
       .send();
   }
   let buf: Buffer | null;
-  if (config.storageDriver === "oss") {
+  if (kind === "oss") {
     try {
-      buf = await readObject(asset.object_key);
+      buf = await readObject(asset.object_key, backendId);
     } catch (e) {
       reply.log.error(e);
       throw new HttpError(502, "STORAGE_ERROR", "图片存储服务暂时不可用");
@@ -622,13 +653,20 @@ async function handleImageUpload(
   const id = randomId();
   const key = newAssetKey(kind.ext);
   const originalName = (file.filename || "image").slice(0, 180);
-  await putObject(key, buf, kind.mime);
+  let target: { id: string; kind: "local" | "oss"; name: string };
+  try {
+    target = getWriteTarget();
+    await putObject(key, buf, kind.mime, target.id);
+  } catch (e) {
+    reply.log.error(e);
+    throw new HttpError(502, "STORAGE_WRITE_FAILED", "图片存储服务暂时不可用，请稍后重试或联系管理员");
+  }
   try {
     db.transaction(() => {
       db.prepare(
-        `INSERT INTO assets (id, object_key, original_name, mime, size_bytes, status, created_by, origin_share_id, created_at)
-         VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
-      ).run(id, key, originalName, kind.mime, buf.length, ctx.userId, ctx.shareId, now());
+        `INSERT INTO assets (id, object_key, storage_backend_id, original_name, mime, size_bytes, status, created_by, origin_share_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
+      ).run(id, key, target.id, originalName, kind.mime, buf.length, ctx.userId, ctx.shareId, now());
       db.prepare("INSERT OR IGNORE INTO page_assets (page_id, asset_id, created_at) VALUES (?, ?, ?)").run(
         ctx.pageId,
         id,
@@ -636,10 +674,10 @@ async function handleImageUpload(
       );
     })();
   } catch (e) {
-    await deleteObject(key);
+    await deleteObject(key, target.id);
     throw e;
   }
-  return reply.code(201).send({ id, assetId: id, mime: kind.mime, size: buf.length });
+  return reply.code(201).send({ id, assetId: id, mime: kind.mime, size: buf.length, storageBackendId: target.id });
 }
 
 // ───────────────────────── health / auth ─────────────────────────
@@ -654,10 +692,16 @@ app.get("/api/health", async (_req, reply) => {
   } catch {
     dbOk = false;
   }
+  let storageKind: "local" | "oss" = config.storageDriver;
+  try {
+    storageKind = getWriteTarget().kind;
+  } catch {
+    /* report the deployment default if runtime storage is unavailable */
+  }
   const body = {
     ok: dbOk,
     version: APP_VERSION,
-    storage: config.storageDriver,
+    storage: storageKind,
     db: dbOk ? "ok" : "error",
     uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
   };
@@ -720,6 +764,65 @@ app.post("/api/admin/logout", async (req, reply) => {
 app.get("/api/admin/overview", async (req) => {
   requireAdminConsole(req);
   return getAdminOverview(startedAt);
+});
+
+app.get("/api/admin/storage", async (req) => {
+  requireAdminConsole(req);
+  return { storage: getStorageAdminView() };
+});
+
+app.post("/api/admin/storage/oss", async (req, reply) => {
+  const actor = requireAdminConsole(req);
+  try {
+    const backend = createOssBackend(body(req), actor.id);
+    writeAdminAudit(actor, "storage.create", `storage:${backend.id}`, `新建 OSS 配置「${backend.name}」（${backend.region} / ${backend.bucket}，AK ${backend.accessKeyHint}）`);
+    return reply.code(201).send({ backend, storage: getStorageAdminView() });
+  } catch (err) {
+    if (err instanceof StorageError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
+app.post("/api/admin/storage/oss/:id/test", async (req) => {
+  const actor = requireAdminConsole(req);
+  const id = String((req.params as any).id || "");
+  try {
+    const result = await testOssBackend(id);
+    writeAdminAudit(actor, "storage.test", `storage:${id}`, `连接测试成功：${result.backend.name}（临时对象写入、回读校验并清理）`);
+    return { ...result, storage: getStorageAdminView() };
+  } catch (err) {
+    if (err instanceof StorageError) {
+      if (err.code === "STORAGE_TEST_FAILED") writeAdminAudit(actor, "storage.test", `storage:${id}`, err.message);
+      throw new HttpError(err.statusCode, err.code, err.message);
+    }
+    throw err;
+  }
+});
+
+app.put("/api/admin/storage/write-target", async (req) => {
+  const actor = requireAdminConsole(req);
+  const targetId = typeof body(req).backendId === "string" ? body(req).backendId : "";
+  try {
+    const storage = setStorageWriteTarget(targetId, actor.id);
+    writeAdminAudit(actor, "storage.target", `storage:${targetId || "unknown"}`, `新图片写入目标切换为「${storage.writeLabel}」；已有图片保持原后端`);
+    return { storage };
+  } catch (err) {
+    if (err instanceof StorageError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
+app.delete("/api/admin/storage/oss/:id", async (req) => {
+  const actor = requireAdminConsole(req);
+  const id = String((req.params as any).id || "");
+  try {
+    const storage = deleteOssBackend(id);
+    writeAdminAudit(actor, "storage.delete", `storage:${id}`, "删除未被任何图片引用的 OSS 配置");
+    return { storage };
+  } catch (err) {
+    if (err instanceof StorageError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
 });
 
 app.get("/api/admin/audit", async (req) => {
@@ -1794,8 +1897,15 @@ async function main() {
   scheduleAllPublicExpiryTimers();
   await app.listen({ port: config.port, host: config.host });
   startDiagnostics(() => getCollabLiveRooms());
+  const effectiveStorage = (() => {
+    try {
+      return getWriteTarget().kind;
+    } catch {
+      return config.storageDriver;
+    }
+  })();
   console.log(
-    `Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${config.storageDriver}, uploadCeiling=${config.maxUploadBytes}, adminConsole=${config.adminConsoleEnabled ? "on" : "off"}`,
+    `Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${effectiveStorage}, uploadCeiling=${config.maxUploadBytes}, adminConsole=${config.adminConsoleEnabled ? "on" : "off"}`,
   );
   // Recycle-bin retention: sweep on boot and every 6 hours; stale batches are purged with their orphaned assets.
   const sweep = () => {

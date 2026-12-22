@@ -1,5 +1,6 @@
 import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
+import { createHash } from "node:crypto";
 import { config } from "./config";
 import { db, now, type PageRow, type Role } from "./db";
 import { getRuntimeSettings } from "./settings";
@@ -15,20 +16,27 @@ import { canReadPublicPage, publicExpiredCollabError } from "./publicValidity";
 
 export type VersionReason = "auto" | "manual" | "before_restore";
 
+function hashVersionState(state: Uint8Array | Buffer): string {
+  return createHash("sha256").update(state).digest("hex");
+}
+
 export function insertVersionRecord(
   pageId: string,
   title: string,
   state: Buffer | Uint8Array,
   reason: VersionReason,
   createdBy: string | null,
+  precomputedHash?: string,
 ): string {
   const id = randomId();
   const buf = Buffer.from(state);
+  const stateHash = precomputedHash ?? hashVersionState(buf);
   const t = now();
   db.transaction(() => {
     db.prepare(
       "INSERT INTO page_versions (id, page_id, title, state, reason, created_by, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(id, pageId, title || "未命名", buf, reason, createdBy, t, buf.length);
+    db.prepare("INSERT INTO page_version_hashes (version_id, page_id, state_hash, created_at) VALUES (?, ?, ?, ?)").run(id, pageId, stateHash, t);
     const old = db
       .prepare("SELECT id FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?")
       .all(pageId, getRuntimeSettings().versionLimit) as { id: string }[];
@@ -242,10 +250,28 @@ export const collabServer = new Server<CollabContext>({
       // collaborator leaves (clientsCount === 0). Identical consecutive states are skipped.
       const versionStartedAt = performance.now();
       try {
-        const latest = db
-          .prepare("SELECT state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
-          .get(documentName) as { state: Buffer; created_at: number } | undefined;
-        const same = latest ? Buffer.compare(Buffer.from(latest.state), state) === 0 : false;
+        let latest = db
+          .prepare("SELECT version_id, state_hash, created_at FROM page_version_hashes WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+          .get(documentName) as { version_id: string; state_hash: string; created_at: number } | undefined;
+        if (!latest) {
+          // Older versions predate the side table: read the latest BLOB once, hash it, and cache
+          // the hash so subsequent autosaves only touch these small index rows.
+          const legacy = db
+            .prepare("SELECT id, state, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+            .get(documentName) as { id: string; state: Buffer; created_at: number } | undefined;
+          if (legacy?.state) {
+            const hash = hashVersionState(legacy.state);
+            db.prepare("INSERT INTO page_version_hashes (version_id, page_id, state_hash, created_at) VALUES (?, ?, ?, ?)").run(
+              legacy.id,
+              documentName,
+              hash,
+              legacy.created_at,
+            );
+            latest = { version_id: legacy.id, state_hash: hash, created_at: legacy.created_at };
+          }
+        }
+        const currentHash = hashVersionState(state);
+        const same = latest ? latest.state_hash === currentHash : false;
         const versionIntervalMs = getRuntimeSettings().versionIntervalMs;
         const due =
           !latest ||
@@ -254,7 +280,7 @@ export const collabServer = new Server<CollabContext>({
           t - latest.created_at >= versionIntervalMs;
         if (!same && due) {
           const createdBy = (lastContext as any)?.userId ?? null;
-          insertVersionRecord(documentName, page.title, state, "auto", createdBy);
+          insertVersionRecord(documentName, page.title, state, "auto", createdBy, currentHash);
         }
       } catch (e) {
         console.error("snapshot failed", e);

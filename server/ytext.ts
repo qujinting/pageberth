@@ -45,6 +45,12 @@ function walk(node: any, out: string[]): void {
 }
 
 export function normalizeDocumentText(text: string): string {
+  // Common case: paragraphs separated only by ASCII spaces and no zero-width markers.
+  // Avoid the two full-document regex passes; only collapse repeated spaces when present.
+  const trimmed = text.trim();
+  if (trimmed && !/[\u200b\u2060\ufeff]|[^\S ]/.test(trimmed)) {
+    return trimmed.includes("  ") ? trimmed.replace(/ {2,}/g, " ") : trimmed;
+  }
   return text
     .replace(/[\u200b\u2060\ufeff]/g, "")
     .replace(/\s+/g, " ")

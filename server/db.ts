@@ -96,6 +96,15 @@ CREATE TABLE IF NOT EXISTS page_versions (
   size_bytes INTEGER NOT NULL DEFAULT 0
 );
 
+-- Side table keeps the latest-snapshot hash out of page_versions' large BLOB rows. Reading a
+-- column stored after state in that table would still walk the BLOB's overflow pages.
+CREATE TABLE IF NOT EXISTS page_version_hashes (
+  version_id TEXT PRIMARY KEY REFERENCES page_versions(id) ON DELETE CASCADE,
+  page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  state_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS page_templates (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -287,6 +296,7 @@ DROP INDEX IF EXISTS idx_pages_list;
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_shares_page ON page_shares(page_id, role, status);
 CREATE INDEX IF NOT EXISTS idx_versions_page ON page_versions(page_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_version_hashes_page ON page_version_hashes(page_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_pages_owner_list ON pages(owner_id, deleted_at, position);
 CREATE INDEX IF NOT EXISTS idx_pages_owner_updated ON pages(owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_templates_owner ON page_templates(owner_id, updated_at DESC);

@@ -675,6 +675,26 @@ export function getDiagnostics(): Record<string, unknown> {
     lastLoggedSample,
     recentSamples,
     recentSpikes,
+    storeStages: {
+      count: cumulativeStages.count,
+      failures: cumulativeStages.failures,
+      maxStateBytes: cumulativeStages.maxStateBytes,
+      avgMs: {
+        totalMs: cumulativeStages.count ? round(cumulativeStages.totalMs / cumulativeStages.count, 2) : 0,
+        encodeMs: cumulativeStages.count ? round(cumulativeStages.encodeMs / cumulativeStages.count, 2) : 0,
+        extractMs: cumulativeStages.count ? round(cumulativeStages.extractMs / cumulativeStages.count, 2) : 0,
+        dbWriteMs: cumulativeStages.count ? round(cumulativeStages.dbWriteMs / cumulativeStages.count, 2) : 0,
+        versionMs: cumulativeStages.count ? round(cumulativeStages.versionMs / cumulativeStages.count, 2) : 0,
+      },
+      maxMs: {
+        totalMs: round(cumulativeStages.max.totalMs, 2),
+        encodeMs: round(cumulativeStages.max.encodeMs, 2),
+        extractMs: round(cumulativeStages.max.extractMs, 2),
+        dbWriteMs: round(cumulativeStages.max.dbWriteMs, 2),
+        versionMs: round(cumulativeStages.max.versionMs, 2),
+      },
+    },
+    recentStores,
   };
 }
 
@@ -718,9 +738,52 @@ export interface CollabStoreSample {
   stateBytes: number;
 }
 
+const STORE_SAMPLE_RING = 200;
+const recentStores: Array<Record<string, unknown>> = [];
+const cumulativeStages = {
+  count: 0,
+  failures: 0,
+  maxStateBytes: 0,
+  totalMs: 0,
+  encodeMs: 0,
+  extractMs: 0,
+  dbWriteMs: 0,
+  versionMs: 0,
+  max: { totalMs: 0, encodeMs: 0, extractMs: 0, dbWriteMs: 0, versionMs: 0 },
+};
+
+function accumulateStage(sample: CollabStoreSample): void {
+  cumulativeStages.count += 1;
+  if (!sample.ok) cumulativeStages.failures += 1;
+  cumulativeStages.maxStateBytes = Math.max(cumulativeStages.maxStateBytes, sample.stateBytes);
+  const stages = ["totalMs", "encodeMs", "extractMs", "dbWriteMs", "versionMs"] as const;
+  for (const key of stages) {
+    const value = Math.max(0, Number.isFinite(sample[key]) ? sample[key] : 0);
+    cumulativeStages[key] += value;
+    if (value > cumulativeStages.max[key]) cumulativeStages.max[key] = value;
+  }
+  pushRing(
+    recentStores,
+    {
+      at: iso(),
+      room: sample.documentName,
+      ok: sample.ok,
+      clients: sample.clientsCount,
+      stateBytes: sample.stateBytes,
+      totalMs: round(sample.totalMs, 2),
+      encodeMs: round(sample.encodeMs, 2),
+      extractMs: round(sample.extractMs, 2),
+      dbWriteMs: round(sample.dbWriteMs, 2),
+      versionMs: round(sample.versionMs, 2),
+    },
+    STORE_SAMPLE_RING,
+  );
+}
+
 export function recordCollabStore(s: CollabStoreSample): void {
   try {
     if (!diagConfig.enabled) return;
+    accumulateStage(s);
     const r = roomFor(s.documentName);
     r.stores += 1;
     r.storeMsTotal += s.totalMs;

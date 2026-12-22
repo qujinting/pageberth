@@ -3,7 +3,6 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { CommandPalette } from "../components/CommandPalette";
-import { MemberModal } from "../components/MemberModal";
 import { Sidebar } from "../components/Sidebar";
 import { TemplatePickerModal } from "../components/TemplatePickerModal";
 import { TrashModal } from "../components/TrashModal";
@@ -21,7 +20,6 @@ export default function Workspace() {
   const location = useLocation();
   const [pages, setPages] = React.useState<PageMeta[]>([]);
   const [pagesLoading, setPagesLoading] = React.useState(true);
-  const [memberOpen, setMemberOpen] = React.useState(false);
   const [trashOpen, setTrashOpen] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [templateParentId, setTemplateParentId] = React.useState<string | null | undefined>(undefined);
@@ -192,7 +190,6 @@ export default function Workspace() {
     renamePage,
     deletePage,
     reorderPages,
-    openMemberModal: () => setMemberOpen(true),
     openTrashModal: () => setTrashOpen(true),
     openCommandPalette: openPalette,
     sidebarOpen,
@@ -205,12 +202,11 @@ export default function Workspace() {
   return (
     <WorkspaceContext.Provider value={ctx}>
       <div className="workspace">
-        <Sidebar onRequestDelete={(page) => setDeleteTarget(page)} onOpenMembers={() => setMemberOpen(true)} />
+        <Sidebar onRequestDelete={(page) => setDeleteTarget(page)} />
         {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
         <div className="workspace-main">
         <Outlet />
         </div>
-        <MemberModal open={memberOpen} onClose={() => setMemberOpen(false)} />
         <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} />
         <CommandPalette open={paletteOpen} onClose={closePalette} />
         <TemplatePickerModal

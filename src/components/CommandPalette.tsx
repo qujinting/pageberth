@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errorMessage } from "../api";
+import { useBranding } from "../branding";
 import type { PageMeta } from "../types";
 import { formatRelative } from "../utils";
 import { useWorkspace } from "../workspace-context";
@@ -80,6 +81,7 @@ function pathOf(pages: PageMeta[], parentId: string | null | undefined): string 
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ws = useWorkspace();
+  const { brand } = useBranding();
   const navigate = useNavigate();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -400,7 +402,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           <span>
             <kbd>Esc</kbd> 关闭
           </span>
-          <span className="cmdk-foot-brand">存念搜索</span>
+          <span className="cmdk-foot-brand">{brand.nameZh}搜索</span>
         </div>
       </div>
     </div>,

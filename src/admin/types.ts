@@ -1,0 +1,155 @@
+import type { Role, User } from "../types";
+
+export interface AdminSession {
+  enabled: boolean;
+  needsSetup: boolean;
+  user: User | null;
+}
+
+export interface SettingView {
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  kind: "boolean" | "integer" | "bytes" | "text" | "icon";
+  activation: string;
+  value: boolean | number | string;
+  defaultValue: boolean | number | string;
+  source: "default" | "database" | "env";
+  editable: boolean;
+  locked: boolean;
+  lockedBy?: string;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+}
+
+export interface AuditRow {
+  id: number;
+  actorEmail: string;
+  action: string;
+  target: string;
+  detail: string;
+  createdAt: number;
+}
+
+export interface Overview {
+  generatedAt: number;
+  app: {
+    version: string;
+    startedAt: number;
+    uptimeSeconds: number;
+    node: string;
+    production: boolean;
+    publicOrigin: string;
+    rssBytes: number;
+    heapUsedBytes: number;
+  };
+  storage: {
+    driver: "local" | "oss";
+    localUploads: { files: number; bytes: number };
+    oss: { region: string; bucket: string; endpoint: string | null } | null;
+    uploadCeilingBytes: number;
+  };
+  database: {
+    ok: boolean;
+    sizeBytes: number;
+    walBytes: number;
+    counts: {
+      users: number;
+      admins: number;
+      pages: number;
+      activePages: number;
+      suspendedPages: number;
+      trashedPages: number;
+      versions: number;
+      assets: number;
+      publicShares: number;
+    };
+  };
+  backups: {
+    directory: string;
+    snapshots: number;
+    uploadsArchives: number;
+    totalBytes: number;
+    latest: { name: string; size: number; createdAt: number } | null;
+    keep: number;
+    intervalSeconds: number;
+    coversLocalUploads: boolean;
+  };
+  settings: SettingView[];
+  audit: AuditRow[];
+}
+
+export interface AdminProject {
+  id: string;
+  title: string;
+  parentId: string | null;
+  ownerId: string;
+  ownerName: string;
+  ownerEmail: string;
+  status: "active" | "suspended" | "trashed";
+  createdAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+  publicExpiresAt: number | null;
+  stateBytes: number;
+  versions: number;
+  assets: number;
+  activeShares: number;
+}
+
+export interface ProjectListResponse {
+  projects: AdminProject[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pages: number;
+  query: string;
+  status: string;
+  summary: { all: number; active: number; suspended: number; trashed: number };
+}
+
+export type AdminUser = User;
+export type AdminRole = Role;
+
+const MB = 1024 * 1024;
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null) return "—";
+  if (bytes >= 1024 * MB) return `${(bytes / (1024 * MB)).toFixed(1)} GB`;
+  if (bytes >= MB) return `${(bytes / MB).toFixed(bytes % MB === 0 ? 0 : 1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+export function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return `${d} 天 ${h} 小时`;
+  if (h > 0) return `${h} 小时 ${m} 分钟`;
+  return `${m} 分钟 ${seconds % 60} 秒`;
+}
+
+export function formatTime(t: number): string {
+  return new Date(t).toLocaleString("zh-CN", { hour12: false });
+}
+
+export const SOURCE_LABEL: Record<SettingView["source"], string> = {
+  default: "默认值",
+  database: "后台已自定义",
+  env: "环境变量锁定",
+};
+
+export const ACTION_LABEL: Record<string, string> = {
+  "admin.login": "管理员登录后台",
+  "settings.update": "修改运行期配置",
+  "settings.reset": "恢复默认配置",
+  "members.create": "创建账号",
+  "members.update": "更新账号",
+  "members.delete": "移除账号",
+  "projects.suspend": "停用项目",
+  "projects.restore": "恢复项目",
+  "bootstrap.admin": "自动引导管理员",
+};

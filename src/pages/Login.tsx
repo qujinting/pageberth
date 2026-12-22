@@ -4,7 +4,7 @@ import { ArrowRight, CircleAlert, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { AuthShell } from "../components/AuthShell";
-import { FullScreenLoader } from "../components/ui";
+import { FullScreenLoader, Logo } from "../components/ui";
 import type { User } from "../types";
 
 export default function Login() {
@@ -54,11 +54,7 @@ export default function Login() {
       <div className="auth-form-wrap">
         <div className="auth-mobile-brand">
           <Link to="/">
-            <span className="brand">
-              <span className="brand-word">
-                存<span className="brand-word-accent">念</span>
-              </span>
-            </span>
+            <Logo size={30} />
           </Link>
         </div>
         <span className="auth-eyebrow">欢迎回来</span>

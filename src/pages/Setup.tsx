@@ -4,7 +4,7 @@ import { ArrowRight, CircleAlert, Eye, EyeOff, Lock, Mail, UserRound } from "luc
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
 import { AuthShell } from "../components/AuthShell";
-import { FullScreenLoader } from "../components/ui";
+import { FullScreenLoader, Logo } from "../components/ui";
 import type { User } from "../types";
 
 export default function Setup() {
@@ -62,11 +62,7 @@ export default function Setup() {
       <div className="auth-form-wrap">
         <div className="auth-mobile-brand">
           <Link to="/">
-            <span className="brand">
-              <span className="brand-word">
-                存<span className="brand-word-accent">念</span>
-              </span>
-            </span>
+            <Logo size={30} />
           </Link>
         </div>
         <span className="auth-eyebrow">首次使用 · 只需一分钟</span>

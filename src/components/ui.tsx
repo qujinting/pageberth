@@ -2,27 +2,43 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { colorFor, initialOf, ROLE_LABEL } from "../utils";
+import { useBranding } from "../branding";
 
-export function Logo({ size = 30, wordmark = true, className = "" }: { size?: number; wordmark?: boolean; className?: string }) {
+export function DefaultBrandMark({ size = 30, className = "" }: { size?: number; className?: string }) {
   const id = React.useId().replace(/[:]/g, "");
   return (
-    <span className={`brand ${className}`}>
-      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="brand-mark">
-        <defs>
-          <linearGradient id={`g-${id}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#e58a68" />
-            <stop offset="1" stopColor="#c45f40" />
-          </linearGradient>
-        </defs>
-        <rect width="64" height="64" rx="19" fill={`url(#g-${id})`} />
-        <path d="M15 20 H37" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
-        <circle cx="45" cy="20" r="3.6" fill="#fff" />
-        <path d="M15 31.5 H49" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
-        <path d="M15 43 H28 Q38.5 36.6 49 43" fill="none" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
-      </svg>
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className={`brand-mark ${className}`}>
+      <defs>
+        <linearGradient id={`g-${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#e58a68" />
+          <stop offset="1" stopColor="#c45f40" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="19" fill={`url(#g-${id})`} />
+      <path d="M15 20 H37" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+      <circle cx="45" cy="20" r="3.6" fill="#fff" />
+      <path d="M15 31.5 H49" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+      <path d="M15 43 H28 Q38.5 36.6 49 43" fill="none" stroke="#fff" strokeWidth="4.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function Logo({ size = 30, wordmark = true, className = "" }: { size?: number; wordmark?: boolean; className?: string }) {
+  const { brand } = useBranding();
+  const chars = Array.from(brand.nameZh || "存念");
+  const head = chars.length > 1 ? chars.slice(0, -1).join("") : "";
+  const tail = chars[chars.length - 1] || "";
+  return (
+    <span className={`brand ${className}`} aria-label={`${brand.nameZh} ${brand.nameEn}`}>
+      {brand.icon ? (
+        <img src={brand.icon} width={size} height={size} alt="" className="brand-mark brand-mark-image" />
+      ) : (
+        <DefaultBrandMark size={size} />
+      )}
       {wordmark && (
         <span className="brand-word">
-          存<span className="brand-word-accent">念</span>
+          {head}
+          <span className="brand-word-accent">{tail}</span>
         </span>
       )}
     </span>

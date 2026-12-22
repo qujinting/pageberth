@@ -15,7 +15,6 @@ export interface WorkspaceCtx {
   renamePage: (id: string, title: string) => Promise<boolean>;
   deletePage: (id: string) => Promise<void>;
   reorderPages: (ids: string[]) => Promise<void>;
-  openMemberModal: () => void;
   openTrashModal: () => void;
   openCommandPalette: () => void;
   sidebarOpen: boolean;

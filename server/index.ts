@@ -9,6 +9,8 @@ import { config } from "./config";
 import { db, now, type AssetRow, type PageRow, type ShareRow, type TemplateRow, type UserRow, type ShareRole, type Role } from "./db";
 import {
   badOrigin,
+  adminUserFromRequest,
+  createAdminSession,
   createSession,
   destroySession,
   findShareByToken,
@@ -59,12 +61,13 @@ import { APP_VERSION } from "./version";
 import {
   SettingError,
   getRuntimeSettings,
+  listAdminAudit,
   listSettings,
   resetRuntimeSetting,
   updateRuntimeSetting,
   writeAdminAudit,
 } from "./settings";
-import { getAdminOverview } from "./admin";
+import { AdminProjectError, getAdminOverview, listAdminProjects, setAdminProjectStatus } from "./admin";
 import { bootstrapAdminIfConfigured } from "./bootstrap";
 
 class HttpError extends Error {
@@ -151,7 +154,8 @@ function requireUser(req: FastifyRequest): UserRow {
 }
 
 function requireOwner(req: FastifyRequest): UserRow {
-  const user = requireUser(req);
+  const user = adminUserFromRequest(req.raw) ?? userFromRequest(req.raw);
+  if (!user) throw new HttpError(401, "UNAUTHENTICATED", "请先登录");
   if (user.role !== "admin") throw new HttpError(403, "FORBIDDEN", "仅系统管理员可以执行此操作");
   return user;
 }
@@ -661,6 +665,13 @@ app.get("/api/health", async (_req, reply) => {
   return body;
 });
 
+app.get("/api/branding", async (_req, reply) => {
+  const settings = getRuntimeSettings();
+  return reply
+    .header("Cache-Control", "no-cache")
+    .send({ nameZh: settings.brandNameZh, nameEn: settings.brandNameEn, icon: settings.brandIcon });
+});
+
 // Owner-only live diagnostics: CPU/memory/event-loop/network/checkpoint metrics + recent spikes.
 app.get("/api/diagnostics", async (req) => {
   requireOwner(req);
@@ -669,9 +680,81 @@ app.get("/api/diagnostics", async (req) => {
 
 // ───────────────────────── optional operations console (admin only) ─────────────────────────
 
+app.get("/api/admin/session", async (req) => {
+  const users = (db.prepare("SELECT COUNT(*) AS c FROM users").get() as { c: number }).c;
+  if (!config.adminConsoleEnabled) return { enabled: false, needsSetup: users === 0, user: null };
+  const admin = adminUserFromRequest(req.raw);
+  return { enabled: true, needsSetup: users === 0, user: admin ? publicUser(admin) : null };
+});
+
+app.post("/api/admin/login", async (req, reply) => {
+  if (!config.adminConsoleEnabled) throw new HttpError(404, "NOT_FOUND", "管理后台未启用");
+  const ip = req.ip || "unknown";
+  if (!rateLimit(`admin-login:${ip}`, 12, 5 * 60 * 1000)) {
+    throw new HttpError(429, "TOO_MANY_ATTEMPTS", "尝试次数过多，请五分钟后再试");
+  }
+  const b = body(req);
+  const email = cleanText(b.email, 160).toLowerCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as UserRow | undefined;
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    throw new HttpError(401, "INVALID_CREDENTIALS", "邮箱或密码不正确");
+  }
+  if (user.role !== "admin") {
+    throw new HttpError(403, "ADMIN_ONLY", "仅管理员账号可以登录后台管理");
+  }
+  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now());
+  const session = createAdminSession(user.id);
+  writeAdminAudit(user, "admin.login", user.id, `管理员登录后台：${user.email}`);
+  return reply.header("Set-Cookie", session.cookie).send({ user: publicUser(user) });
+});
+
+app.post("/api/admin/logout", async (req, reply) => {
+  const cookies = parseCookies(req.headers.cookie);
+  if (cookies.sd_admin) destroySession(cookies.sd_admin);
+  return reply
+    .header("Set-Cookie", serializeCookie("sd_admin", "", { path: "/", maxAge: 0, sameSite: "Strict" }))
+    .send({ ok: true });
+});
+
 app.get("/api/admin/overview", async (req) => {
   requireAdminConsole(req);
   return getAdminOverview(startedAt);
+});
+
+app.get("/api/admin/audit", async (req) => {
+  requireAdminConsole(req);
+  const q = req.query as Record<string, unknown>;
+  return { audit: listAdminAudit(Number(q.limit) || 50) };
+});
+
+app.get("/api/admin/projects", async (req) => {
+  requireAdminConsole(req);
+  const q = req.query as Record<string, unknown>;
+  return listAdminProjects({
+    query: typeof q.query === "string" ? q.query : "",
+    status: typeof q.status === "string" ? q.status : "all",
+    page: Number(q.page) || 1,
+    pageSize: Number(q.pageSize) || 20,
+  });
+});
+
+app.patch("/api/admin/projects/:id", async (req) => {
+  const actor = requireAdminConsole(req);
+  const id = String((req.params as any).id || "");
+  const desired = body(req).status;
+  if (desired !== "active" && desired !== "suspended") {
+    throw new HttpError(400, "BAD_PROJECT_STATUS", "项目状态只能是启用或停用");
+  }
+  let result: ReturnType<typeof setAdminProjectStatus>;
+  try {
+    result = setAdminProjectStatus(id, desired, actor);
+  } catch (err) {
+    if (err instanceof AdminProjectError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+  if (desired === "suspended") disconnectPage(id);
+  return { ok: true, ...result };
 });
 
 app.put("/api/admin/settings/:key", async (req) => {
@@ -739,7 +822,7 @@ app.post("/api/auth/setup", async (req, reply) => {
     );
     db.prepare("INSERT INTO pages (id, title, position, owner_id, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?)").run(
       pageId,
-      "欢迎使用存念",
+      `欢迎使用${getRuntimeSettings().brandNameZh}`,
       id,
       t,
       t,
@@ -808,13 +891,15 @@ app.patch("/api/auth/me", async (req, reply) => {
 
 // ───────────────────────── users / accounts (admin only) ─────────────────────────
 
-app.get("/api/members", async (req) => {
+const listAdminUsers = async (req: FastifyRequest) => {
   requireOwner(req);
   const rows = db.prepare("SELECT * FROM users ORDER BY created_at ASC").all() as UserRow[];
   return { members: rows.map(publicUser) };
-});
+};
+app.get("/api/admin/users", listAdminUsers);
+app.get("/api/members", listAdminUsers);
 
-app.post("/api/members", async (req, reply) => {
+const createAdminUser = async (req: FastifyRequest, reply: FastifyReply) => {
   const actor = requireOwner(req);
   const b = body(req);
   const email = cleanText(b.email, 160).toLowerCase();
@@ -840,9 +925,11 @@ app.post("/api/members", async (req, reply) => {
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
   writeAdminAudit(actor, "members.create", id, `创建账号 ${email}（${role}）`);
   return reply.code(201).send({ member: publicUser(user) });
-});
+};
+app.post("/api/admin/users", createAdminUser);
+app.post("/api/members", createAdminUser);
 
-app.patch("/api/members/:id", async (req, reply) => {
+const updateAdminUser = async (req: FastifyRequest, reply: FastifyReply) => {
   const actor = requireOwner(req);
   const id = String((req.params as any).id);
   const target = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
@@ -867,9 +954,11 @@ app.patch("/api/members/:id", async (req, reply) => {
   const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
   writeAdminAudit(actor, "members.update", id, `更新账号 ${target.email}：角色 ${target.role} → ${role}${b.signOutAll === true ? "，并强制下线" : ""}`);
   return reply.send({ member: publicUser(updated) });
-});
+};
+app.patch("/api/admin/users/:id", updateAdminUser);
+app.patch("/api/members/:id", updateAdminUser);
 
-app.delete("/api/members/:id", async (req, reply) => {
+const deleteAdminUser = async (req: FastifyRequest, reply: FastifyReply) => {
   const me = requireOwner(req);
   const id = String((req.params as any).id);
   const target = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
@@ -883,7 +972,9 @@ app.delete("/api/members/:id", async (req, reply) => {
   disconnectAll();
   writeAdminAudit(me, "members.delete", id, `移除账号 ${target.email} 及其个人内容`);
   return reply.send({ ok: true, documentsDeleted: true });
-});
+};
+app.delete("/api/admin/users/:id", deleteAdminUser);
+app.delete("/api/members/:id", deleteAdminUser);
 
 // ───────────────────────── pages ─────────────────────────
 

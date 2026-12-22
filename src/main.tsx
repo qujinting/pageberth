@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth";
+import { BrandProvider } from "./branding";
 import { ToastProvider } from "./toast";
 import "./styles.css";
 
@@ -11,10 +12,12 @@ document.documentElement.dataset.theme = localStorage.getItem("pageberth-theme")
 
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter>
-    <AuthProvider>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
-    </AuthProvider>
+    <BrandProvider>
+      <AuthProvider>
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </AuthProvider>
+    </BrandProvider>
   </BrowserRouter>,
 );

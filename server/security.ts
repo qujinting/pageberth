@@ -85,6 +85,22 @@ export function createSession(userId: string): { token: string; cookie: string }
   };
 }
 
+/** Independent admin-console session: a dedicated cookie that cannot be created by a non-admin login. */
+export function createAdminSession(userId: string): { token: string; cookie: string } {
+  const token = randomToken(32);
+  const expiresAt = now() + config.sessionDays * 24 * 60 * 60 * 1000;
+  db.prepare("INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
+    sha256Hex(token),
+    userId,
+    now(),
+    expiresAt,
+  );
+  return {
+    token,
+    cookie: serializeCookie("sd_admin", token, { path: "/", maxAge: config.sessionDays * 24 * 60 * 60, sameSite: "Strict" }),
+  };
+}
+
 export function destroySession(token: string | undefined) {
   if (!token) return;
   db.prepare("DELETE FROM sessions WHERE id = ?").run(sha256Hex(token));
@@ -103,6 +119,13 @@ export function userFromToken(token: string | undefined): UserRow | null {
 export function userFromRequest(req: IncomingMessage): UserRow | null {
   const cookies = parseCookies(req.headers.cookie);
   return userFromToken(cookies.sd_session);
+}
+
+/** Resolve the dedicated admin cookie; a demoted/deleted account loses access immediately. */
+export function adminUserFromRequest(req: IncomingMessage): UserRow | null {
+  const cookies = parseCookies(req.headers.cookie);
+  const user = userFromToken(cookies.sd_admin);
+  return user?.role === "admin" ? user : null;
 }
 
 /** Deterministic, high-entropy share token derived from the share row id. */

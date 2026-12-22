@@ -224,6 +224,10 @@ textarea::selection {
   display: block;
   filter: drop-shadow(0 3px 6px rgba(196, 95, 64, 0.24));
 }
+.brand-mark-image {
+  object-fit: contain;
+  border-radius: 24%;
+}
 .brand-word {
   font-family: var(--font-sans);
   font-size: 20px;

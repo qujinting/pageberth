@@ -1,7 +1,7 @@
 import { config } from "./config";
 import { db, now } from "./db";
 import { hashPassword, randomId } from "./security";
-import { writeAdminAudit } from "./settings";
+import { getRuntimeSettings, writeAdminAudit } from "./settings";
 
 /**
  * Optional one-shot administrator bootstrap for unattended deployments.
@@ -32,7 +32,7 @@ export function bootstrapAdminIfConfigured(): boolean {
     );
     db.prepare("INSERT INTO pages (id, title, position, owner_id, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?)").run(
       pageId,
-      "欢迎使用存念",
+      `欢迎使用${getRuntimeSettings().brandNameZh}`,
       id,
       t,
       t,

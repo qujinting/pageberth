@@ -1,5 +1,6 @@
 import { config } from "./config";
 import { db, now, type UserRow } from "./db";
+import { sniffImage } from "./storage";
 
 /**
  * Runtime application settings.
@@ -11,6 +12,9 @@ import { db, now, type UserRow } from "./db";
  */
 
 export const SETTING_KEYS = [
+  "brand.nameZh",
+  "brand.nameEn",
+  "brand.icon",
   "upload.maxBytes",
   "mcp.enabled",
   "trash.retentionDays",
@@ -20,13 +24,13 @@ export const SETTING_KEYS = [
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
-export type SettingValue = boolean | number;
+export type SettingValue = boolean | number | string;
 export type SettingSource = "default" | "database" | "env";
-export type SettingKind = "boolean" | "integer" | "bytes";
+export type SettingKind = "boolean" | "integer" | "bytes" | "text" | "icon";
 
 export interface SettingDefinition {
   key: SettingKey;
-  group: "storage" | "access" | "content" | "diagnostics";
+  group: "branding" | "storage" | "access" | "content" | "diagnostics";
   label: string;
   description: string;
   kind: SettingKind;
@@ -36,6 +40,7 @@ export interface SettingDefinition {
   defaultValue: SettingValue | (() => SettingValue);
   min?: number;
   max?: number;
+  maxLength?: number;
   /** Existing environment variable that locks this setting when explicitly set. */
   envVar?: string;
 }
@@ -55,9 +60,13 @@ export interface SettingView {
   lockedBy?: string;
   min?: number;
   max?: number;
+  maxLength?: number;
 }
 
 export interface RuntimeSettings {
+  brandNameZh: string;
+  brandNameEn: string;
+  brandIcon: string;
   uploadMaxBytes: number;
   mcpEnabled: boolean;
   trashRetentionDays: number;
@@ -82,6 +91,35 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const DEFINITIONS: SettingDefinition[] = [
+  {
+    key: "brand.nameZh",
+    group: "branding",
+    label: "中文名称",
+    description: "",
+    kind: "text",
+    activation: "保存后立即生效",
+    defaultValue: "存念",
+    maxLength: 20,
+  },
+  {
+    key: "brand.nameEn",
+    group: "branding",
+    label: "英文名称",
+    description: "",
+    kind: "text",
+    activation: "保存后立即生效",
+    defaultValue: "Pageberth",
+    maxLength: 40,
+  },
+  {
+    key: "brand.icon",
+    group: "branding",
+    label: "项目图标",
+    description: "",
+    kind: "icon",
+    activation: "保存后立即生效",
+    defaultValue: "",
+  },
   {
     key: "upload.maxBytes",
     group: "storage",
@@ -173,6 +211,26 @@ function resolveDefault(def: SettingDefinition): SettingValue {
 }
 
 function validateValue(def: SettingDefinition, value: unknown): SettingValue {
+  if (def.kind === "text") {
+    if (typeof value !== "string") throw new SettingError(400, "SETTING_INVALID", `${def.label}必须是文本`);
+    const text = value.trim();
+    if (!text) throw new SettingError(400, "SETTING_INVALID", `${def.label}不能为空`);
+    if (Array.from(text).length > (def.maxLength ?? 40) || /[\u0000-\u001f\u007f]/.test(text)) {
+      throw new SettingError(400, "SETTING_INVALID", `${def.label}长度或字符不符合要求`);
+    }
+    return text;
+  }
+  if (def.kind === "icon") {
+    if (typeof value !== "string") throw new SettingError(400, "SETTING_INVALID", "项目图标格式无效");
+    if (value === "") return "";
+    const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(value);
+    if (!match) throw new SettingError(400, "SETTING_INVALID", "项目图标仅支持 PNG、JPEG、WebP 或 GIF");
+    const bytes = Buffer.from(match[2], "base64");
+    if (!bytes.length || bytes.length > 256 * 1024) throw new SettingError(400, "SETTING_INVALID", "项目图标不能超过 256 KiB");
+    const kind = sniffImage(bytes);
+    if (!kind || kind.mime !== match[1]) throw new SettingError(400, "SETTING_INVALID", "项目图标内容与格式不匹配");
+    return `data:${kind.mime};base64,${bytes.toString("base64")}`;
+  }
   if (def.kind === "boolean") {
     if (typeof value !== "boolean") throw new SettingError(400, "SETTING_INVALID", `${def.label}必须是布尔值`);
     return value;
@@ -237,6 +295,9 @@ function resolve(def: SettingDefinition): { value: SettingValue; defaultValue: S
 export function getRuntimeSettings(): RuntimeSettings {
   const v = (key: SettingKey) => resolve(DEFINITION_BY_KEY.get(key)!).value;
   return {
+    brandNameZh: String(v("brand.nameZh")),
+    brandNameEn: String(v("brand.nameEn")),
+    brandIcon: String(v("brand.icon")),
     uploadMaxBytes: Number(v("upload.maxBytes")),
     mcpEnabled: Boolean(v("mcp.enabled")),
     trashRetentionDays: Number(v("trash.retentionDays")),
@@ -265,6 +326,7 @@ export function listSettings(): SettingView[] {
       ...(r.lockedBy ? { lockedBy: r.lockedBy } : {}),
       ...(def.min !== undefined ? { min: def.min } : {}),
       ...(def.max !== undefined ? { max: def.max } : {}),
+      ...(def.maxLength !== undefined ? { maxLength: def.maxLength } : {}),
     };
   });
 }
@@ -311,7 +373,11 @@ export function updateRuntimeSetting(key: string, rawValue: unknown, actor: Admi
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
   ).run(def.key, JSON.stringify(value), actor.id, now());
   storedCache = null;
-  writeAdminAudit(actor, "settings.update", def.key, `${def.label}: ${JSON.stringify(value)}`);
+  const detail =
+    def.kind === "icon"
+      ? `${def.label}: ${value ? "更新自定义图标" : "使用默认图标"}`
+      : `${def.label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  writeAdminAudit(actor, "settings.update", def.key, detail);
   return getSettingView(def.key);
 }
 

@@ -11,7 +11,7 @@ const Workspace = React.lazy(() => import("./pages/Workspace"));
 const WorkspaceHome = React.lazy(() => import("./pages/WorkspaceHome"));
 const PageView = React.lazy(() => import("./pages/PageView"));
 const ShareView = React.lazy(() => import("./pages/ShareView"));
-const AdminConsole = React.lazy(() => import("./pages/Admin"));
+const AdminConsole = React.lazy(() => import("./admin/AdminApp"));
 
 function RequireAuth() {
   const { loading, user, needsSetup } = useAuth();
@@ -19,16 +19,6 @@ function RequireAuth() {
   if (loading) return <FullScreenLoader label="正在打开文档空间…" />;
   if (needsSetup) return <Navigate to="/setup" replace />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  return <Outlet />;
-}
-
-function RequireAdmin() {
-  const { loading, user, needsSetup, features } = useAuth();
-  const location = useLocation();
-  if (loading) return <FullScreenLoader label="正在打开管理后台…" />;
-  if (needsSetup) return <Navigate to="/setup" replace />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  if (user.role !== "admin" || !features.adminConsole) return <Navigate to="/app" replace />;
   return <Outlet />;
 }
 
@@ -45,9 +35,7 @@ export default function App() {
             <Route path="pages/:pageId" element={<PageView />} />
           </Route>
         </Route>
-        <Route path="/admin" element={<RequireAdmin />}>
-          <Route index element={<AdminConsole />} />
-        </Route>
+        <Route path="/admin/*" element={<AdminConsole />} />
         <Route path="/s/:token" element={<ShareView />} />
         <Route path="*" element={<NotFound />} />
       </Routes>

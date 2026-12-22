@@ -18,13 +18,12 @@ import {
   Pencil,
   Plus,
   Search,
-  Settings2,
   Sun,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../auth";
+import { useBranding } from "../branding";
 import { useToast } from "../toast";
 import type { PageMeta } from "../types";
 import { useUnsavedChangesWarning } from "../unsavedChanges";
@@ -189,15 +188,10 @@ function MovePageDialog({
   );
 }
 
-export function Sidebar({
-  onRequestDelete,
-  onOpenMembers,
-}: {
-  onRequestDelete: (page: PageMeta) => void;
-  onOpenMembers: () => void;
-}) {
+export function Sidebar({ onRequestDelete }: { onRequestDelete: (page: PageMeta) => void }) {
   const ws = useWorkspace();
-  const { logout, features } = useAuth();
+  const { brand } = useBranding();
+  const { logout } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -502,7 +496,7 @@ export function Sidebar({
   return (
     <aside className={`sidebar ${ws.sidebarOpen ? "open" : ""}`}>
       <div className="sidebar-head">
-        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label="存念个人文档首页">
+        <Link to="/app" className="side-brand" onClick={ws.closeSidebar} aria-label={`${brand.nameZh}个人文档首页`}>
           <Logo size={29} />
         </Link>
         <div className="side-head-actions">
@@ -574,18 +568,6 @@ export function Sidebar({
       )}
 
       <div className="sidebar-foot">
-        {ws.user.role === "admin" && features.adminConsole && (
-          <button type="button" className="side-tool-btn" onClick={() => navigate("/admin")}>
-            <Settings2 size={16} />
-            <span>系统管理</span>
-          </button>
-        )}
-        {ws.user.role === "admin" && (
-          <button type="button" className="side-tool-btn" onClick={onOpenMembers}>
-            <Users size={16} />
-            <span>用户管理</span>
-          </button>
-        )}
         {ws.canEdit && (
           <button type="button" className="side-tool-btn" onClick={ws.openTrashModal}>
             <Trash2 size={16} />

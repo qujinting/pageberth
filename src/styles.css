@@ -4609,6 +4609,14 @@ a.home-card:hover .home-card-arrow {
   height: 276px;
   margin-top: 8px;
 }
+.chart-canvas-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-size: 13px;
+  text-align: center;
+}
 .chart-empty {
   padding: 40px 0 32px;
   text-align: center;

@@ -6,10 +6,6 @@ import {
   insertOrUpdateBlockForSlashMenu,
 } from "@blocknote/core";
 import { createReactBlockSpec, getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem } from "@blocknote/react";
-import * as echarts from "echarts/core";
-import { BarChart, LineChart, PieChart } from "echarts/charts";
-import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
 import {
   BarChart3,
   Check,
@@ -32,8 +28,6 @@ import {
   X,
 } from "lucide-react";
 import { useEditorUi } from "./context";
-
-echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 // ───────────────────────────── Poll / vote block ─────────────────────────────
 
@@ -387,6 +381,11 @@ function parseChartData(raw: string): ChartPoint[] {
 
 const FONT_STACK = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
 
+/** Plain ECharts gradient descriptor; keeps option building free of a static ECharts import. */
+function verticalGradient(colorStops: { offset: number; color: string }[]) {
+  return { type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops };
+}
+
 function buildChartOption(kind: ChartKind, data: ChartPoint[], dark: boolean): any {
   const textColor = dark ? "#a7a095" : "#6f6a63";
   const gridColor = dark ? "rgba(255,255,255,0.08)" : "rgba(47,44,41,0.08)";
@@ -463,7 +462,7 @@ function buildChartOption(kind: ChartKind, data: ChartPoint[], dark: boolean): a
             barMaxWidth: 42,
             itemStyle: {
               borderRadius: [7, 7, 0, 0],
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              color: verticalGradient([
                 { offset: 0, color: "#e89070" },
                 { offset: 1, color: "#d97757" },
               ]),
@@ -479,7 +478,7 @@ function buildChartOption(kind: ChartKind, data: ChartPoint[], dark: boolean): a
             lineStyle: { width: 3, color: "#d97757" },
             itemStyle: { color: "#d97757", borderColor: dark ? "#232220" : "#ffffff", borderWidth: 2 },
             areaStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              color: verticalGradient([
                 { offset: 0, color: "rgba(217,119,87,0.28)" },
                 { offset: 1, color: "rgba(217,119,87,0.01)" },
               ]),
@@ -491,30 +490,47 @@ function buildChartOption(kind: ChartKind, data: ChartPoint[], dark: boolean): a
 
 function ChartCanvas({ kind, data, dark }: { kind: ChartKind; data: ChartPoint[]; dark: boolean }) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const chartRef = React.useRef<echarts.ECharts | null>(null);
+  const chartRef = React.useRef<any>(null);
+  const [state, setState] = React.useState<"loading" | "ready" | "error">("loading");
   const dataKey = JSON.stringify(data);
+  const label = `${kind === "bar" ? "柱状图" : kind === "line" ? "折线图" : "饼图"}：${data.map((d) => `${d.label} ${d.value}`).join("，")}`;
 
   React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const chart = echarts.init(el, undefined, { renderer: "canvas" });
-    chartRef.current = chart;
-    const ro = new ResizeObserver(() => chart.resize());
-    ro.observe(el);
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+    // ECharts (with only the chart types we use) is split into its own chunk and fetched
+    // only when a document actually renders a chart block.
+    void import("./chartRuntime")
+      .then(({ echarts }) => {
+        const el = ref.current;
+        if (cancelled || !el) return;
+        const chart = echarts.init(el, undefined, { renderer: "canvas" });
+        chartRef.current = chart;
+        observer = new ResizeObserver(() => chart.resize());
+        observer.observe(el);
+        setState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setState("error");
+      });
     return () => {
-      ro.disconnect();
-      chart.dispose();
+      cancelled = true;
+      observer?.disconnect();
+      chartRef.current?.dispose();
       chartRef.current = null;
     };
-  }, [dark]);
+  }, []);
 
   React.useEffect(() => {
     const chart = chartRef.current;
-    if (!chart) return;
+    if (state !== "ready" || !chart) return;
     chart.setOption(buildChartOption(kind, JSON.parse(dataKey) as ChartPoint[], dark), true);
-  }, [kind, dataKey, dark]);
+  }, [state, kind, dataKey, dark]);
 
-  return <div ref={ref} className="chart-canvas" role="img" aria-label={`${kind === "bar" ? "柱状图" : kind === "line" ? "折线图" : "饼图"}：${data.map((d) => `${d.label} ${d.value}`).join("，")}`} />;
+  if (state === "error") {
+    return <div className="chart-canvas chart-canvas-error" role="img" aria-label={label}>图表组件加载失败，请刷新页面后重试。</div>;
+  }
+  return <div ref={ref} className="chart-canvas" role="img" aria-label={label} aria-busy={state === "loading"} />;
 }
 
 function ChartView({ block, editor }: { block: any; editor: any }) {

@@ -46,7 +46,7 @@ const FEATURES = [
   {
     icon: Share2,
     title: "分享有分寸，链接可随时收回",
-    text: "为单个页面开启公开只读链接，无需登录即可阅读，随时轮换、设置有效期或停用。",
+    text: "为单个页面生成公开只读或公开可编辑链接，无需登录即可阅读或协作，随时轮换、设置有效期或停用。",
     tone: "amber",
   },
 ];
@@ -101,7 +101,7 @@ export default function Landing() {
               <span className="hero-em">安静</span>写成现实。
             </h1>
             <p className="hero-sub">
-              {brand.nameZh}是一个轻盈、专注的个人文档空间。像用纸笔一样自然地写，每一页只属于你自己；需要分享时，再把单页作为只读内容发给别人。
+              {brand.nameZh}是一个轻盈、专注的个人文档空间。像用纸笔一样自然地写，每一页只属于你自己；需要分享或协作时，再把单页作为公开只读或可编辑内容发给别人。
             </p>
             <div className="hero-cta">
               <Link to={primaryTo} className="btn btn-primary btn-lg">
@@ -119,7 +119,7 @@ export default function Landing() {
                 <Check size={14} /> 图片与图表
               </span>
               <span>
-                <Check size={14} /> 公开只读可控
+                <Check size={14} /> 公开分享可控
               </span>
               <span>
                 <Check size={14} /> 内置 MCP 连接
@@ -192,7 +192,7 @@ export default function Landing() {
               <span className="pulse-dot" /> 实时同步中
             </div>
             <div className="mock-float float-b">
-              <Eye size={14} /> 只读链接已开启
+              <Share2 size={14} /> 分享链接已开启
             </div>
           </div>
         </section>
@@ -225,37 +225,35 @@ export default function Landing() {
               <h2>
                 让 AI 读懂你的文档，
                 <br />
-                <span>再把想法写回原生页面。</span>
+                <span>帮你写回原生页面。</span>
               </h2>
-              <p>
-                每个自部署实例都自带 MCP 端点。授权后，Claude Code、DSH 或其他 MCP 客户端可以搜索、阅读你的个人文档，并按块写作规范创建新的原生页面——不越权，也不直接改写已有内容。
-              </p>
+              <p>自带 MCP 端点。授权后，AI 可搜索、阅读文档并创建页面。</p>
               <ul className="mcp-points">
                 <li>
                   <span className="mcp-point-icon">
-                    <PlugZap size={16} />
+                    <PlugZap size={20} />
                   </span>
                   <div>
-                    <strong>自己的实例，自己的 MCP</strong>
-                    <span>远程连接 /mcp，或通过 pageberth-mcp 本地桥接；文档、授权与数据始终留在自己的实例里。</span>
+                    <strong>自带 MCP</strong>
+                    <span>远程 /mcp，或 pageberth-mcp 本地桥接。</span>
                   </div>
                 </li>
                 <li>
                   <span className="mcp-point-icon">
-                    <ShieldCheck size={16} />
+                    <ShieldCheck size={20} />
                   </span>
                   <div>
-                    <strong>只按你的身份读取</strong>
-                    <span>浏览器 OAuth 点一次允许，AI 只搜索和阅读你本人的文档；管理员看不到的内容，AI 同样看不到。</span>
+                    <strong>只读你的文档</strong>
+                    <span>OAuth 点一次允许，可随时撤销。</span>
                   </div>
                 </li>
                 <li>
                   <span className="mcp-point-icon">
-                    <FilePlus size={16} />
+                    <FilePlus size={20} />
                   </span>
                   <div>
-                    <strong>写回原生块，而不只是文本</strong>
-                    <span>生成提示框、检查清单卡片、进度条、表格等原生块；只创建新页面，不修改、不移动、不删除已有页面。</span>
+                    <strong>创建原生页面</strong>
+                    <span>提示框、清单、进度条等；不改删已有页面。</span>
                   </div>
                 </li>
               </ul>
@@ -269,7 +267,7 @@ export default function Landing() {
                   {mcpLabel} <ArrowRight size={17} />
                 </Link>
                 <span className="mcp-note">
-                  <ShieldCheck size={14} /> OAuth 授权后可随时在侧边栏「AI 连接」撤销
+                  <ShieldCheck size={14} /> OAuth 授权 · 随时可撤销
                 </span>
               </div>
             </div>
@@ -281,10 +279,10 @@ export default function Landing() {
                     <span>
                       <Bot size={15} />
                     </span>
-                    AI 连接 · 只读你的文档
+                    AI 连接
                   </span>
                   <span className="mcp-live">
-                    <ShieldCheck size={12} /> OAuth 已授权
+                    <ShieldCheck size={12} /> 已授权
                   </span>
                 </div>
                 <div className="mcp-endpoint">
@@ -295,7 +293,7 @@ export default function Landing() {
                   <span className="mcp-prompt-icon">
                     <Sparkles size={13} />
                   </span>
-                  <span>把上周的讨论整理成发布检查清单，放到我的文档里。</span>
+                  <span>把上周讨论整理成发布检查清单。</span>
                 </div>
                 <div className="mcp-tools">
                   <span>
@@ -312,7 +310,7 @@ export default function Landing() {
                   </span>
                   <div>
                     <strong>已创建原生页面「发布检查清单」</strong>
-                    <small>按当前写作规范生成，可在编辑器中继续修改与分享。</small>
+                    <small>已写入原生页面，可继续编辑。</small>
                     <div className="mcp-result-tags">
                       <span>提示框</span>
                       <span>检查清单卡片</span>
@@ -322,10 +320,10 @@ export default function Landing() {
                 </div>
               </div>
               <span className="mcp-float mcp-float-a">
-                <KeyRound size={13} /> 浏览器点一次允许
+                <KeyRound size={13} /> 点一次允许
               </span>
               <span className="mcp-float mcp-float-b">
-                <ShieldCheck size={13} /> 不改删已有页面
+                <ShieldCheck size={13} /> 只新建，不改旧页
               </span>
             </div>
           </div>
@@ -337,14 +335,17 @@ export default function Landing() {
               <span className="section-kicker">YOUR SPACE, YOUR RULES</span>
               <h2>每个人都有自己的文档空间。</h2>
               <p>
-                {features.registration ? "新用户可用邮箱验证码自助注册普通账号，" : "账号由管理员邀请创建，"}但文档只属于创建者本人：管理员看不到、搜不到，也不能转交或重置密码。需要给别人看时，为单个页面生成只读链接，随时轮换、设置有效期或停用。
+                {features.registration ? "新用户可用邮箱验证码自助注册普通账号，" : "账号由管理员邀请创建，"}但文档只属于创建者本人：管理员看不到、搜不到，也不能转交或重置密码。需要分享或协作时，可为单个页面分别生成公开只读或公开可编辑链接：访客无需登录即可查看，或按授权一起写，所有链接都能随时轮换、设置有效期或停用。
               </p>
               <ul className="collab-points">
                 <li>
                   <Users size={17} /> 账号类型：普通用户 / 系统管理员
                 </li>
                 <li>
-                  <Share2 size={17} /> 每页独立分享：匿名访客只能只读查看
+                  <Share2 size={17} /> 每页独立分享：公开只读 / 公开可编辑，均可随时收回
+                </li>
+                <li>
+                  <MousePointer2 size={17} /> 可编辑访客可协作写入，投票与检查清单支持细粒度权限
                 </li>
                 <li>
                   <ImageIcon size={17} /> 图片安全存放，链接失效后不再可读
@@ -360,7 +361,7 @@ export default function Landing() {
                   <Eye size={18} />
                 </span>
                 <div>
-                  <strong>只读分享链接</strong>
+                  <strong>公开只读 · 仅查看</strong>
                   <code>qujt.cn/s/••••••••••••</code>
                 </div>
                 <span className="art-switch on" />
@@ -370,7 +371,7 @@ export default function Landing() {
                   <MousePointer2 size={18} />
                 </span>
                 <div>
-                  <strong>公开只读 · 禁止修改</strong>
+                  <strong>公开可编辑 · 协作</strong>
                   <code>qujt.cn/s/••••••••••••</code>
                 </div>
                 <span className="art-switch on" />
@@ -378,7 +379,7 @@ export default function Landing() {
               <div className="art-card art-note">
                 <div className="art-note-top">
                   <span className="art-dot" />
-                  <span>来自「发布计划」的实时更新</span>
+                  <span>来自「发布计划」的实时协作</span>
                 </div>
                 <div className="art-lines">
                   <i style={{ width: "84%" }} />

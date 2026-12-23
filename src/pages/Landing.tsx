@@ -3,13 +3,21 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Blocks,
+  Bot,
+  Cable,
   ChartColumnBig,
   Check,
   Eye,
+  FilePlus,
   Image as ImageIcon,
+  KeyRound,
   MousePointer2,
+  PlugZap,
+  Search,
   Share2,
+  ShieldCheck,
   Sparkles,
+  Terminal,
   Users,
 } from "lucide-react";
 import { Logo } from "../components/ui";
@@ -48,6 +56,8 @@ export default function Landing() {
   const { brand } = useBranding();
   const primaryTo = user ? "/app" : needsSetup ? "/setup" : features.registration ? "/register" : "/login";
   const primaryLabel = user ? "进入我的文档" : needsSetup ? "创建管理员账号" : features.registration ? "免费注册" : "登录";
+  const mcpTo = user ? "/app" : needsSetup ? "/setup" : "/login";
+  const mcpLabel = user ? "打开我的文档" : needsSetup ? "初始化并连接 AI" : "登录并连接 AI";
 
   return (
     <div className="landing">
@@ -56,6 +66,7 @@ export default function Landing() {
           <Logo size={32} />
           <nav className="landing-links" aria-label="主导航">
             <a href="#features">功能</a>
+            <a href="#mcp">AI 连接</a>
             <a href="#collab">协同</a>
           </nav>
           <div className="landing-nav-actions">
@@ -109,6 +120,9 @@ export default function Landing() {
               </span>
               <span>
                 <Check size={14} /> 公开只读可控
+              </span>
+              <span>
+                <Check size={14} /> 内置 MCP 连接
               </span>
             </div>
           </div>
@@ -199,6 +213,121 @@ export default function Landing() {
                 <p>{f.text}</p>
               </article>
             ))}
+          </div>
+        </section>
+
+        <section id="mcp" className="mcp-band">
+          <div className="mcp-panel">
+            <div className="mcp-copy">
+              <span className="mcp-badge">
+                <PlugZap size={13} /> AI 连接 · 原生 MCP
+              </span>
+              <h2>
+                让 AI 读懂你的文档，
+                <br />
+                <span>再把想法写回原生页面。</span>
+              </h2>
+              <p>
+                每个自部署实例都自带 MCP 端点。授权后，Claude Code、DSH 或其他 MCP 客户端可以搜索、阅读你的个人文档，并按块写作规范创建新的原生页面——不越权，也不直接改写已有内容。
+              </p>
+              <ul className="mcp-points">
+                <li>
+                  <span className="mcp-point-icon">
+                    <PlugZap size={16} />
+                  </span>
+                  <div>
+                    <strong>自己的实例，自己的 MCP</strong>
+                    <span>远程连接 /mcp，或通过 pageberth-mcp 本地桥接；文档、授权与数据始终留在自己的实例里。</span>
+                  </div>
+                </li>
+                <li>
+                  <span className="mcp-point-icon">
+                    <ShieldCheck size={16} />
+                  </span>
+                  <div>
+                    <strong>只按你的身份读取</strong>
+                    <span>浏览器 OAuth 点一次允许，AI 只搜索和阅读你本人的文档；管理员看不到的内容，AI 同样看不到。</span>
+                  </div>
+                </li>
+                <li>
+                  <span className="mcp-point-icon">
+                    <FilePlus size={16} />
+                  </span>
+                  <div>
+                    <strong>写回原生块，而不只是文本</strong>
+                    <span>生成提示框、检查清单卡片、进度条、表格等原生块；只创建新页面，不修改、不移动、不删除已有页面。</span>
+                  </div>
+                </li>
+              </ul>
+              <div className="mcp-command">
+                <Terminal size={14} />
+                <span>本地桥接</span>
+                <code>npx -y pageberth-mcp --url https://你的域名</code>
+              </div>
+              <div className="mcp-actions">
+                <Link to={mcpTo} className="btn btn-primary btn-lg">
+                  {mcpLabel} <ArrowRight size={17} />
+                </Link>
+                <span className="mcp-note">
+                  <ShieldCheck size={14} /> OAuth 授权后可随时在侧边栏「AI 连接」撤销
+                </span>
+              </div>
+            </div>
+
+            <div className="mcp-visual" aria-hidden="true">
+              <div className="mcp-console">
+                <div className="mcp-console-head">
+                  <span className="mcp-console-title">
+                    <span>
+                      <Bot size={15} />
+                    </span>
+                    AI 连接 · 只读你的文档
+                  </span>
+                  <span className="mcp-live">
+                    <ShieldCheck size={12} /> OAuth 已授权
+                  </span>
+                </div>
+                <div className="mcp-endpoint">
+                  <Cable size={14} />
+                  <code>POST https://你的域名/mcp</code>
+                </div>
+                <div className="mcp-prompt">
+                  <span className="mcp-prompt-icon">
+                    <Sparkles size={13} />
+                  </span>
+                  <span>把上周的讨论整理成发布检查清单，放到我的文档里。</span>
+                </div>
+                <div className="mcp-tools">
+                  <span>
+                    <Search size={11} /> docs_search
+                  </span>
+                  <i />
+                  <span>
+                    <FilePlus size={11} /> docs_create_page
+                  </span>
+                </div>
+                <div className="mcp-result">
+                  <span className="mcp-result-check">
+                    <Check size={14} />
+                  </span>
+                  <div>
+                    <strong>已创建原生页面「发布检查清单」</strong>
+                    <small>按当前写作规范生成，可在编辑器中继续修改与分享。</small>
+                    <div className="mcp-result-tags">
+                      <span>提示框</span>
+                      <span>检查清单卡片</span>
+                      <span>进度条</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span className="mcp-float mcp-float-a">
+                <KeyRound size={13} /> 浏览器点一次允许
+              </span>
+              <span className="mcp-float mcp-float-b">
+                <ShieldCheck size={13} /> 不改删已有页面
+              </span>
+            </div>
           </div>
         </section>
 

@@ -100,7 +100,7 @@ docker compose up -d
 - **服务端**：Node.js 22 · Fastify 5 · Yjs · Hocuspocus 4 · better-sqlite3（WAL）· ali-oss · Nodemailer
 - **运行**：单 Node 进程同时提供 SPA、REST API 与协同 WebSocket；数据存 SQLite，图片存本地磁盘或 OSS；Docker Compose 或原生 Nginx + systemd
 
-架构取舍、目录结构、本地开发与数据库迁移见 [开发指南](docs/开发指南.md) 与 [技术选型](docs/技术选型.md)。
+架构取舍、目录结构、本地开发与数据库迁移见 [开发指南](docs/开发指南.md) 与 [架构设计](docs/架构设计.md)。
 
 ## 文档导航
 
@@ -113,9 +113,9 @@ docker compose up -d
 | 版本号规则、什么时候升版、tag 与发布节奏 | [版本发布规范](docs/版本发布规范.md) |
 | AI 连接、MCP 工具、浏览器授权与原生块写作规范 | [MCP 连接器](docs/MCP连接器.md) · [本地桥接器](packages/mcp-bridge/README.md) |
 | 原生生产部署、发布、备份与恢复 | [生产部署与运维](docs/生产部署与运维.md) |
-| 架构设计与未来演进 | [技术选型](docs/技术选型.md) · [自部署与演进路线图](docs/自部署与演进路线图.md) |
+| 架构设计与未来演进 | [架构设计](docs/架构设计.md) · [演进路线图](docs/演进路线图.md) |
 | 排查卡顿、诊断日志 | [诊断日志与卡顿排查](docs/诊断日志与卡顿排查.md) |
-| 测试与验收结果 | [验证记录](docs/验证记录.md) |
+| 测试策略、验收矩阵与性能基线 | [质量保障](docs/质量保障.md) |
 
 ---
 

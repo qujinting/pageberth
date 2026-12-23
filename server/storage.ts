@@ -357,16 +357,21 @@ export async function testOssBackend(id: string): Promise<{ ok: true; testedAt: 
   if (!row) throw new StorageError(404, "STORAGE_BACKEND_NOT_FOUND", "OSS 配置不存在");
   let creds: OssCredentials | undefined;
   let client: OSS | undefined;
-  const probeKey = `.pageberth-probes/${crypto.randomUUID()}.txt`;
+  // Keep probes under the same assets/ prefix as real objects: least-privilege RAM policies
+  // commonly grant Put/Get/Delete only on assets/* and reject a separate hidden prefix.
+  const probeKey = `assets/.pageberth-probes/${crypto.randomUUID()}.txt`;
   const payload = Buffer.from(`pageberth-storage-probe:${Date.now()}`, "utf8");
+  let stage = "写入测试";
   try {
     creds = decryptCredentials(row.credentials_enc);
     client = clientFor(row);
     await client.put(probeKey, payload, { mime: "text/plain", headers: { "Cache-Control": "no-store" } });
+    stage = "读取测试";
     const got: any = await client.get(probeKey);
     const content = got?.content;
     const body = Buffer.isBuffer(content) ? content : content instanceof Uint8Array ? Buffer.from(content) : content ? Buffer.from(content) : null;
     if (!body || !body.equals(payload)) throw new Error("probe read-back mismatch");
+    stage = "删除测试";
     await client.delete(probeKey);
   } catch (err) {
     if (client) {
@@ -376,7 +381,7 @@ export async function testOssBackend(id: string): Promise<{ ok: true; testedAt: 
         /* probe cleanup is best effort */
       }
     }
-    const detail = safeOssError(err, creds);
+    const detail = `${stage}失败：${safeOssError(err, creds)}`;
     const testedAt = now();
     db.prepare("UPDATE storage_backends SET last_test_at = ?, last_test_ok = 0, last_test_error = ? WHERE id = ?").run(testedAt, detail, id);
     throw new StorageError(400, "STORAGE_TEST_FAILED", `连接测试失败：${detail}`);

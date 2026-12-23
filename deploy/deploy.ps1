@@ -1,6 +1,24 @@
+<#
+  Pageberth（存念）原生发布脚本：通过 SSH 把 GitHub Release 运行包或本地源码构建部署到 Linux 主机。
+
+  连接信息属于部署者私有配置，仓库不提供默认值：
+    -Server       SSH 目标，例如 deploy@203.0.113.10     （或环境变量 PAGEBERTH_DEPLOY_SERVER）
+    -KeyPath      SSH 私钥路径，例如 $env:USERPROFILE\.ssh\pageberth_deploy_ed25519
+                                                      （或环境变量 PAGEBERTH_DEPLOY_KEY）
+    -ReleaseRepo  GitHub 发布仓库，默认 qujinting/pageberth；使用自己的 fork 发布时改为 owner/repo
+                                                      （或环境变量 PAGEBERTH_RELEASE_REPO）
+
+  示例：
+    $env:PAGEBERTH_DEPLOY_SERVER = "deploy@203.0.113.10"
+    $env:PAGEBERTH_DEPLOY_KEY = "$env:USERPROFILE\.ssh\pageberth_deploy_ed25519"
+    powershell -ExecutionPolicy Bypass -File deploy\deploy.ps1 -Version 0.6.1
+
+  远端默认使用 /opt/superdoc、superdoc.service 与 /opt/superdoc-backup，详见 docs/生产部署与运维.md。
+#>
 param(
-  [string]$Server = "admin@203.0.113.10",
-  [string]$KeyPath = (Join-Path $env:USERPROFILE ".ssh\pageberth_deploy_ed25519"),
+  [string]$Server = $env:PAGEBERTH_DEPLOY_SERVER,
+  [string]$KeyPath = $env:PAGEBERTH_DEPLOY_KEY,
+  [string]$ReleaseRepo = "",
   [string]$Version = "",
   [switch]$FromSource,
   [switch]$InstallDeps,
@@ -10,6 +28,30 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+$Server = if ($null -eq $Server) { "" } else { $Server.Trim() }
+$KeyPath = if ($null -eq $KeyPath) { "" } else { $KeyPath.Trim() }
+if ([string]::IsNullOrWhiteSpace($ReleaseRepo)) {
+  if (-not [string]::IsNullOrWhiteSpace($env:PAGEBERTH_RELEASE_REPO)) { $ReleaseRepo = $env:PAGEBERTH_RELEASE_REPO.Trim() } else { $ReleaseRepo = "qujinting/pageberth" }
+} else {
+  $ReleaseRepo = $ReleaseRepo.Trim()
+}
+
+if ([string]::IsNullOrWhiteSpace($Server)) {
+  throw "Missing -Server (or PAGEBERTH_DEPLOY_SERVER). Example: -Server deploy@203.0.113.10"
+}
+if ($Server -match '[\s'']' -or $Server.StartsWith("-")) {
+  throw "Invalid -Server value '$Server'. Use an SSH destination such as deploy@203.0.113.10."
+}
+if ([string]::IsNullOrWhiteSpace($KeyPath)) {
+  throw "Missing -KeyPath (or PAGEBERTH_DEPLOY_KEY). Pass the SSH private key used for the target host."
+}
+if (-not (Test-Path -LiteralPath $KeyPath -PathType Leaf)) {
+  throw "SSH private key not found at '$KeyPath'. Pass -KeyPath or set PAGEBERTH_DEPLOY_KEY."
+}
+if ($ReleaseRepo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
+  throw "Invalid -ReleaseRepo '$ReleaseRepo'. Use owner/repo, for example qujinting/pageberth."
+}
 
 if (-not $FromSource) {
   if ($InstallDeps) { throw "-InstallDeps is only valid with -FromSource; release bundles already include runtime dependencies." }
@@ -33,7 +75,7 @@ if (-not $FromSource) {
   if ($ViaLocal) {
     $useUploadedBundle = "1"
     $asset = "pageberth-$Version-linux-x64.tar.gz"
-    $baseUrl = "https://github.com/qujinting/pageberth/releases/download/v$Version"
+    $baseUrl = "https://github.com/$ReleaseRepo/releases/download/v$Version"
     $localBundleDir = Join-Path ([IO.Path]::GetTempPath()) "pageberth-release-$PID"
     New-Item -ItemType Directory -Path $localBundleDir -Force | Out-Null
     try {
@@ -69,7 +111,7 @@ if (-not $FromSource) {
   $remote = @'
 set -euo pipefail
 VERSION="__VERSION__"
-REPO="qujinting/pageberth"
+REPO="__RELEASE_REPO__"
 ASSET="pageberth-${VERSION}-linux-x64.tar.gz"
 BASE_URL="https://github.com/${REPO}/releases/download/v${VERSION}"
 STAMP="$(date +%Y%m%d-%H%M%S)-$$"
@@ -164,7 +206,7 @@ fi
 echo "release deployed OK"
 printf '%s\n' "$health"
 '@
-  $remote = $remote.Replace("__VERSION__", $Version).Replace("__REUSE_UPLOAD__", $useUploadedBundle).Replace("__UPLOAD_DIR__", $uploadDir).Replace("`r`n", "`n")
+  $remote = $remote.Replace("__VERSION__", $Version).Replace("__RELEASE_REPO__", $ReleaseRepo).Replace("__REUSE_UPLOAD__", $useUploadedBundle).Replace("__UPLOAD_DIR__", $uploadDir).Replace("`r`n", "`n")
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remote))
   & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "echo $b64 | base64 -d | bash"
   if ($LASTEXITCODE -ne 0) {
@@ -173,7 +215,7 @@ printf '%s\n' "$health"
     }
     throw "Remote release deployment failed (exit $LASTEXITCODE). If activation failed, the previous runtime was restored from the server-side backup."
   }
-  Write-Host "Done. Pageberth $Version is live at https://qujt.cn"
+  Write-Host "Done. Pageberth $Version is deployed to $Server and the remote /api/health check passed. Verify your own site URL (PUBLIC_ORIGIN)/api/health."
   exit 0
 }
 
@@ -250,4 +292,4 @@ $remote = $remote.Replace("__INSTALL_DEPS__", $installFlag).Replace("`r`n", "`n"
 $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($remote))
 & ssh -i $KeyPath -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 $Server "echo $b64 | base64 -d | bash"
 if ($LASTEXITCODE -ne 0) { throw "Remote deployment failed (exit $LASTEXITCODE). Previous release was restored automatically if the health check failed." }
-Write-Host "Done. Production is live at https://qujt.cn"
+Write-Host "Done. Pageberth is deployed to $Server and the remote /api/health check passed. Verify your own site URL (PUBLIC_ORIGIN)/api/health."

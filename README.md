@@ -92,7 +92,7 @@ docker compose up -d
 - 想让 AI 连接自己的文档？看 [AI 连接（MCP）](docs/MCP连接器.md)：MCP 跟着自部署实例走，首次在浏览器点一次“允许”，不需要手动复制令牌。
 - 不确定选哪种方式（Docker / 原生 systemd / 源码开发）？看 [部署方案对比](docs/部署方案对比.md)
 - 完整步骤、域名与 HTTPS、备份恢复、升级回滚、故障排查：[自部署指南（Docker）](docs/自部署指南.md)
-- 线上 `qujt.cn` 的实际配置与原生运维：[生产部署与运维](docs/生产部署与运维.md)
+- 原生 systemd + Nginx 部署、发布与运维：[生产部署与运维](docs/生产部署与运维.md)
 
 ## 技术栈
 

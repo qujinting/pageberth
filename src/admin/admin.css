@@ -479,12 +479,16 @@
   margin: 5px 0 0; max-width: 760px; color: var(--text-2);
   font-size: 11.5px; line-height: 1.65;
 }
-.ops-reg-hero-side { display: flex; align-items: center; gap: 12px; flex: none; }
-.ops-reg-pills { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 480px; }
+.ops-reg-hero-side { display: flex; align-items: center; gap: 14px; flex: none; }
+.ops-reg-pills {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px;
+  width: 312px;
+}
 .ops-reg-pill {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  width: 100%; min-width: 0; height: 26px; padding: 0 10px;
   border-radius: 999px; background: var(--bg-soft); color: var(--text-2);
-  font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
 }
 .ops-reg-pill.is-on, .ops-reg-pill.is-ok { background: var(--green-soft); color: var(--green-text); }
 .ops-reg-pill.is-off { background: var(--danger-soft); color: var(--danger); }
@@ -531,8 +535,8 @@
 .ops-reg-test-copy > svg { flex: none; margin-top: 2px; color: var(--accent-text); }
 .ops-reg-test-copy strong { display: block; font-size: 12.5px; }
 .ops-reg-test-copy span { display: block; margin-top: 3px; color: var(--text-3); font-size: 10.5px; line-height: 1.55; }
-.ops-reg-test-form { display: flex; align-items: center; gap: 8px; flex: 1 1 340px; justify-content: flex-end; }
-.ops-reg-test-form .text-input { flex: 1; min-width: 0; height: 36px; font-size: 12px; }
+.ops-reg-test-form { display: flex; align-items: center; gap: 8px; flex: 0 1 360px; margin-left: auto; justify-content: flex-end; }
+.ops-reg-test-form .text-input { flex: 1 1 0; min-width: 0; height: 36px; font-size: 12px; }
 .ops-reg-test-hint { width: 100%; margin: 0; color: var(--text-3); font-size: 10.5px; }
 .ops-reg-test-result {
   display: flex; width: 100%; align-items: flex-start; gap: 6px;
@@ -544,13 +548,15 @@
 @media (max-width: 1120px) {
   .ops-reg-hero { flex-wrap: wrap; }
   .ops-reg-hero-side { width: 100%; justify-content: space-between; }
-  .ops-reg-pills { justify-content: flex-start; }
+  .ops-reg-pills { width: 312px; }
 }
 @media (max-width: 720px) {
   .ops-reg-hero, .ops-reg-switch-card { padding: 16px; gap: 14px; flex-wrap: wrap; }
-  .ops-reg-hero-side { align-items: flex-start; flex-direction: column-reverse; }
+  .ops-reg-hero-side { align-items: stretch; flex-direction: column; gap: 10px; }
+  .ops-reg-pills { width: 100%; }
+  .ops-reg-hero-side > .btn { align-self: flex-end; }
   .ops-reg-switch-card { align-items: flex-start; }
-  .ops-reg-test-form { flex-basis: 100%; justify-content: flex-start; }
+  .ops-reg-test-form { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
   .ops-reg-form .ops-storage-form-foot { align-items: flex-start; flex-direction: column; }
   .ops-reg-form .ops-storage-form-foot > div { width: 100%; justify-content: flex-end; }
 }

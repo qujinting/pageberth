@@ -50,6 +50,15 @@ services:
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-管理员}
       # 可选：关闭独立管理后台（/admin 入口与 /api/admin/* 均不可用）。默认开启，仅系统管理员可访问。
       ADMIN_CONSOLE_ENABLED: ${ADMIN_CONSOLE_ENABLED:-true}
+      # 公开注册默认关闭，推荐在后台「注册管理」配置 SMTP 后再开启；以下环境变量仅作部署级覆盖（显式填写会锁定后台对应配置）。
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
       # 部署期图片上传硬天花板（字节）。后台只能把有效上限调低到不超过它；留空使用 10 MiB 默认值。
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-}
       # 运行期写入目标在 /admin/storage 管理（默认本地）。这里留空表示不锁定；

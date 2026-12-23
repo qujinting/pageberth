@@ -141,7 +141,7 @@ export default function Setup() {
             {busy ? "正在创建…" : "创建文档空间"} {!busy && <ArrowRight size={17} />}
           </button>
         </form>
-        <p className="auth-note">对外注册暂未开放，账号由管理员添加。每位用户登录后只看到自己创建的文档；未登录访客只能通过公开只读链接查看单个页面。</p>
+        <p className="auth-note">初始化完成后，管理员可添加用户；部署好邮件服务并开启公开注册后，新用户可用邮箱验证码注册普通账号。每位用户登录后只看到自己创建的文档。</p>
         <Link to="/" className="auth-back">
           ← 返回首页
         </Link>

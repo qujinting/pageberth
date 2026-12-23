@@ -98,6 +98,45 @@ if (bootstrapAdminEmail) {
 }
 const bootstrapAdminName = optionalEnv("BOOTSTRAP_ADMIN_NAME").slice(0, 40) || "管理员";
 
+// Optional SMTP transport used for public registration verification codes. Registration itself is
+// controlled at runtime through the "registration.enabled" setting (env REGISTRATION_ENABLED).
+const smtpHost = optionalEnv("SMTP_HOST");
+const smtpFrom = optionalEnv("SMTP_FROM").toLowerCase();
+const smtpUser = optionalEnv("SMTP_USER");
+const smtpPass = process.env.SMTP_PASS || "";
+const smtpFromName = optionalEnv("SMTP_FROM_NAME").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 60);
+const smtpSecureRaw = optionalEnv("SMTP_SECURE");
+const smtpSecureRequested = smtpSecureRaw ? parseBooleanFlag("SMTP_SECURE", false) : null;
+const smtpPortRaw = optionalEnv("SMTP_PORT");
+const smtpPort = smtpPortRaw
+  ? Number(smtpPortRaw)
+  : smtpSecureRequested === true
+    ? 465
+    : 587;
+if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+  throw new Error("Invalid configuration: SMTP_PORT must be an integer between 1 and 65535");
+}
+const smtpSecure = smtpSecureRequested ?? smtpPort === 465;
+if (Boolean(smtpHost) !== Boolean(smtpFrom)) {
+  throw new Error("Invalid configuration: SMTP_HOST and SMTP_FROM must be provided together");
+}
+if (smtpHost && (/[\s\u0000-\u001f\u007f]/.test(smtpHost) || smtpHost.length > 255)) {
+  throw new Error("Invalid configuration: SMTP_HOST is not a valid hostname or IP address");
+}
+if (smtpFrom && (smtpFrom.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpFrom))) {
+  throw new Error("Invalid configuration: SMTP_FROM is not a valid email address");
+}
+if (Boolean(smtpUser) !== Boolean(smtpPass)) {
+  throw new Error("Invalid configuration: SMTP_USER and SMTP_PASS must be provided together");
+}
+if ((smtpUser || smtpPass) && !smtpHost) {
+  throw new Error("Invalid configuration: SMTP_USER and SMTP_PASS require SMTP_HOST and SMTP_FROM");
+}
+if (/[\r\n]/.test(smtpUser) || /[\r\n]/.test(smtpPass)) {
+  throw new Error("Invalid configuration: SMTP credentials contain unsupported control characters");
+}
+const smtpConfigured = Boolean(smtpHost && smtpFrom);
+
 let appSecret = process.env.APP_SECRET || "";
 if (!appSecret) {
   // Dev-only fallback, persisted so sessions survive restarts.
@@ -122,6 +161,16 @@ export const config = {
   cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === "true" : isProd,
   storageDriver,
   oss,
+  smtp: {
+    configured: smtpConfigured,
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecure,
+    user: smtpUser,
+    pass: smtpPass,
+    from: smtpFrom,
+    fromName: smtpFromName,
+  },
   /** Deployment hard ceiling for one uploaded image. Runtime settings may only lower the effective limit. */
   maxUploadBytes: parseBytesEnv("MAX_UPLOAD_BYTES", 10 * 1024 * 1024, 256 * 1024, 512 * 1024 * 1024),
   sessionDays: 30,

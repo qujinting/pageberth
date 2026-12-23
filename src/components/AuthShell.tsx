@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { LockKeyhole, PenLine, Users } from "lucide-react";
 import { Logo } from "./ui";
 
-export function AuthShell({ children }: { children: React.ReactNode }) {
+export function AuthShell({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <div className="auth-page">
       <div className="auth-glow glow-one" />
       <div className="auth-glow glow-two" />
-      <div className="auth-card">
+      <div className={`auth-card ${className}`}>
         <aside className="auth-aside">
           <Link to="/" className="auth-brand" aria-label="返回首页">
             <Logo size={31} className="brand-on-dark" />

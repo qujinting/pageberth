@@ -5,6 +5,7 @@ import {
   HardDrive,
   LayoutDashboard,
   LogOut,
+  MailCheck,
   Menu,
   Moon,
   ScrollText,
@@ -24,10 +25,11 @@ import { ProjectsPage } from "./ProjectsPage";
 import { SettingsPage } from "./SettingsPage";
 import { AuditPage } from "./AuditPage";
 import { StoragePage } from "./StoragePage";
+import { RegistrationPage } from "./RegistrationPage";
 import type { AdminSession, AdminUser } from "./types";
 import "./admin.css";
 
-type SectionId = "overview" | "users" | "projects" | "storage" | "settings" | "audit";
+type SectionId = "overview" | "users" | "projects" | "registration" | "storage" | "settings" | "audit";
 
 const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SectionId; label: string; hint: string; path: string; icon: React.ReactNode }> }> = [
   {
@@ -39,6 +41,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ id: SectionId; label: st
     items: [
       { id: "users", label: "用户管理", hint: "账号、角色与访问权限", path: "/admin/users", icon: <UsersRound size={17} /> },
       { id: "projects", label: "项目管理", hint: "项目元数据与启停", path: "/admin/projects", icon: <FolderKanban size={17} /> },
+      { id: "registration", label: "注册管理", hint: "公开注册、验证码与 SMTP", path: "/admin/registration", icon: <MailCheck size={17} /> },
     ],
   },
   {
@@ -55,6 +58,7 @@ const TITLES: Record<SectionId, { title: string; subtitle: string }> = {
   overview: { title: "系统概览", subtitle: "掌握服务运行状态、内容规模与最近的管理动态。" },
   users: { title: "用户管理", subtitle: "创建账号、调整角色或移除不再使用的账号。" },
   projects: { title: "项目管理", subtitle: "集中查看全局项目元数据，停用或恢复异常项目。" },
+  registration: { title: "注册管理", subtitle: "管理公开注册开关与邮件服务；关闭后立即释放相关连接与后台任务。" },
   storage: { title: "存储管理", subtitle: "配置新图片写入位置，已有图片保持上传时的存储后端。" },
   settings: { title: "系统设置", subtitle: "调整白名单内的运行期配置；基础设施配置仍由部署环境决定。" },
   audit: { title: "操作审计", subtitle: "记录管理员登录、账号、项目和配置相关操作。" },
@@ -64,7 +68,7 @@ function sectionFromPath(pathname: string): SectionId | null {
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] !== "admin") return null;
   if (parts.length === 1) return "overview";
-  if (parts.length === 2 && ["users", "projects", "storage", "settings", "audit"].includes(parts[1])) return parts[1] as SectionId;
+  if (parts.length === 2 && ["users", "projects", "registration", "storage", "settings", "audit"].includes(parts[1])) return parts[1] as SectionId;
   return null;
 }
 
@@ -216,6 +220,7 @@ export default function AdminApp() {
           {section === "overview" && <OverviewPage onAuthLost={expireSession} />}
           {section === "users" && <UsersPage onAuthLost={expireSession} currentAdminId={session.user.id} />}
           {section === "projects" && <ProjectsPage onAuthLost={expireSession} />}
+          {section === "registration" && <RegistrationPage onAuthLost={expireSession} defaultTestTo={session.user.email} />}
           {section === "storage" && <StoragePage onAuthLost={expireSession} />}
           {section === "settings" && <SettingsPage onAuthLost={expireSession} />}
           {section === "audit" && <AuditPage onAuthLost={expireSession} />}

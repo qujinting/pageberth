@@ -2,13 +2,13 @@
 
 存念（Pageberth）项目自有代码采用 [MIT License](LICENSE)。本文件记录项目和 `pageberth-mcp` 桥接器使用的生产依赖；这些第三方组件继续适用各自的许可证，并不因本项目采用 MIT 而改变。
 
-依赖清单根据当前锁文件解析的已安装生产依赖生成（`pnpm licenses list --prod --json`，2026-12-20）；平台相关的可选依赖可能随安装环境不同而变化。完整许可证原文与各包的版权声明见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
+依赖清单根据当前锁文件解析的已安装生产依赖生成（`pnpm licenses list --prod --json`，2026-12-23）；平台相关的可选依赖可能随安装环境不同而变化。完整许可证原文与各包的版权声明见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
 
 ## 许可证分布
 
 | SPDX 标识 | 数量 |
 |---|---:|
-| MIT | 251 |
+| MIT | 252 |
 | ISC | 13 |
 | BlueOak-1.0.0 | 9 |
 | BSD-3-Clause | 8 |
@@ -205,6 +205,7 @@
 | mz | 2.7.0 | MIT | <https://github.com/normalize/mz#readme> |
 | node-addon-api | 8.9.2 | MIT | <https://github.com/nodejs/node-addon-api> |
 | node-hex | 1.0.1 | MIT | <https://github.com/node-modules/node-hex#readme> |
+| nodemailer | 11.1.0 | MIT | <https://github.com/nodemailer/nodemailer#readme> |
 | object-assign | 4.1.1 | MIT | <https://github.com/sindresorhus/object-assign#readme> |
 | object-inspect | 1.14.0 | MIT | <https://github.com/inspect-js/object-inspect> |
 | on-exit-leak-free | 2.1.2 | MIT | <https://github.com/mcollina/on-exit-or-gc#readme> |

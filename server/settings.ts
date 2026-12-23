@@ -17,6 +17,7 @@ export const SETTING_KEYS = [
   "brand.icon",
   "upload.maxBytes",
   "mcp.enabled",
+  "registration.enabled",
   "trash.retentionDays",
   "versions.intervalMs",
   "versions.limit",
@@ -69,6 +70,7 @@ export interface RuntimeSettings {
   brandIcon: string;
   uploadMaxBytes: number;
   mcpEnabled: boolean;
+  registrationEnabled: boolean;
   trashRetentionDays: number;
   versionIntervalMs: number;
   versionLimit: number;
@@ -141,6 +143,17 @@ const DEFINITIONS: SettingDefinition[] = [
     activation: "立即生效",
     defaultValue: true,
     envVar: "MCP_ENABLED",
+  },
+  {
+    key: "registration.enabled",
+    group: "access",
+    label: "公开注册",
+    description:
+      "允许访客通过邮箱验证码自助注册普通账号。需先在后台「注册管理」配置并测试 SMTP 邮件服务；关闭后会立即停止注册与验证码接口、释放 SMTP 连接池并停止验证码清理任务。",
+    kind: "boolean",
+    activation: "保存后立即生效",
+    defaultValue: false,
+    envVar: "REGISTRATION_ENABLED",
   },
   {
     key: "trash.retentionDays",
@@ -300,6 +313,7 @@ export function getRuntimeSettings(): RuntimeSettings {
     brandIcon: String(v("brand.icon")),
     uploadMaxBytes: Number(v("upload.maxBytes")),
     mcpEnabled: Boolean(v("mcp.enabled")),
+    registrationEnabled: Boolean(v("registration.enabled")),
     trashRetentionDays: Number(v("trash.retentionDays")),
     versionIntervalMs: Number(v("versions.intervalMs")),
     versionLimit: Number(v("versions.limit")),

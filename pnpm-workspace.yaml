@@ -3,3 +3,5 @@ allowBuilds:
   # Skipping its node-gyp rebuild lets the Docker image use the bundled prebuild and avoids needing a C++ toolchain.
   better-sqlite3: false
   esbuild: true
+minimumReleaseAgeExclude:
+  - nodemailer@11.1.0

@@ -4,6 +4,7 @@ import { useAuth } from "./auth";
 import { FullScreenLoader } from "./components/ui";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
+import Register from "./pages/Register";
 import Setup from "./pages/Setup";
 import NotFound from "./pages/NotFound";
 
@@ -28,6 +29,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
         <Route path="/setup" element={<Setup />} />
         <Route path="/app" element={<RequireAuth />}>
           <Route element={<Workspace />}>

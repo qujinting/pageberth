@@ -147,6 +147,38 @@ export interface StorageAdminView {
   backends: StorageBackend[];
 }
 
+export interface SmtpAdminView {
+  lockedByEnv: boolean;
+  source: "env" | "database" | "none";
+  host: string;
+  port: number;
+  secure: boolean;
+  username: string;
+  fromAddress: string;
+  fromName: string;
+  hasPassword: boolean;
+  updatedAt: number | null;
+  lastTestAt: number | null;
+  lastTestOk: boolean | null;
+  lastTestError: string | null;
+  credentialError?: string;
+}
+
+export interface RegistrationAdminView {
+  registration: {
+    available: boolean;
+    enabled: boolean;
+    setting: SettingView;
+    adminInitialized: boolean;
+    smtpConfigured: boolean;
+  };
+  smtp: SmtpAdminView;
+  service: {
+    cleanupTimerActive: boolean;
+    transportOpen: boolean;
+  };
+}
+
 const MB = 1024 * 1024;
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -191,4 +223,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "storage.network": "调整 OSS 服务端访问线路",
   "storage.delete": "删除 OSS 配置",
   "bootstrap.admin": "自动引导管理员",
+  "auth.register": "邮箱注册账号",
+  "registration.smtp_update": "修改 SMTP 配置",
+  "registration.smtp_test": "发送 SMTP 测试邮件",
 };

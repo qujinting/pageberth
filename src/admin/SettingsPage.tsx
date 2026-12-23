@@ -242,7 +242,7 @@ export function SettingsPage({ onAuthLost }: { onAuthLost: () => void }) {
   const groups = [
     { id: "branding", title: "品牌设置" },
     { id: "storage", title: "上传与存储" },
-    { id: "access", title: "连接器" },
+    { id: "access", title: "访问与注册" },
     { id: "content", title: "内容保留策略" },
     { id: "diagnostics", title: "诊断" },
   ];

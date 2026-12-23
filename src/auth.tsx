@@ -9,6 +9,7 @@ interface AuthState {
   features: {
     adminConsole: boolean;
     maxUploadBytes: number;
+    registration: boolean;
   };
   refresh: () => Promise<void>;
   setUser: (u: User | null) => void;
@@ -16,29 +17,31 @@ interface AuthState {
 }
 
 const AuthContext = React.createContext<AuthState | null>(null);
+const DEFAULT_FEATURES = { adminConsole: false, maxUploadBytes: 10 * 1024 * 1024, registration: false };
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = React.useState(true);
 const [needsSetup, setNeedsSetup] = React.useState(false);
 const [user, setUser] = React.useState<User | null>(null);
-const [features, setFeatures] = React.useState({ adminConsole: false, maxUploadBytes: 10 * 1024 * 1024 });
+const [features, setFeatures] = React.useState(DEFAULT_FEATURES);
 
   const refresh = React.useCallback(async () => {
     try {
       const data = await api<{
         needsSetup: boolean;
         user: User | null;
-        features?: { adminConsole?: boolean; maxUploadBytes?: number };
+        features?: { adminConsole?: boolean; maxUploadBytes?: number; registration?: boolean };
       }>("/api/auth/status");
       setNeedsSetup(data.needsSetup);
       setUser(data.user);
       setFeatures({
         adminConsole: Boolean(data.features?.adminConsole),
         maxUploadBytes: data.features?.maxUploadBytes || 10 * 1024 * 1024,
+        registration: Boolean(data.features?.registration),
       });
     } catch {
       setUser(null);
-      setFeatures({ adminConsole: false, maxUploadBytes: 10 * 1024 * 1024 });
+      setFeatures(DEFAULT_FEATURES);
     } finally {
       setLoading(false);
     }

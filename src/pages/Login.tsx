@@ -8,7 +8,7 @@ import { FullScreenLoader, Logo } from "../components/ui";
 import type { User } from "../types";
 
 export default function Login() {
-  const { loading, needsSetup, user, setUser, refresh } = useAuth();
+  const { loading, needsSetup, user, features, setUser, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation() as { state?: { from?: string } };
   const [email, setEmail] = React.useState("");
@@ -104,9 +104,13 @@ export default function Login() {
             {busy ? "正在登录…" : "登录"} {!busy && <ArrowRight size={17} />}
           </button>
         </form>
-        <p className="auth-note">
-          账号由管理员创建，登录后可在侧边栏修改密码；管理员不能查看你的文档或重置你的密码。
-        </p>
+        {features.registration ? (
+          <p className="auth-switch">
+            还没有账号？<Link to="/register">用邮箱验证码注册</Link>
+          </p>
+        ) : (
+          <p className="auth-note">当前未开放自助注册，账号由管理员创建；登录后可在侧边栏修改密码。</p>
+        )}
         <Link to="/" className="auth-back">
           ← 返回首页
         </Link>

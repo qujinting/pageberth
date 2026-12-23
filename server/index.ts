@@ -87,6 +87,16 @@ import {
 } from "./settings";
 import { AdminProjectError, getAdminOverview, listAdminProjects, setAdminProjectStatus } from "./admin";
 import { bootstrapAdminIfConfigured } from "./bootstrap";
+import { EmailAdminError, saveSmtpConfig, testSmtpEmail } from "./email";
+import {
+  RegistrationError,
+  getRegistrationAdminView,
+  registerAccount,
+  registrationAvailable,
+  sendRegistrationCode,
+  shutdownRegistrationRuntime,
+  syncRegistrationRuntime,
+} from "./registration";
 
 ensureStorageRuntimeInitialized();
 
@@ -95,6 +105,7 @@ class HttpError extends Error {
     public statusCode: number,
     public code: string,
     message?: string,
+    public retryAfterSeconds?: number,
   ) {
     super(message || code);
   }
@@ -149,6 +160,7 @@ app.addHook("onResponse", async (req, reply) => {
 
 app.setErrorHandler((err: any, req, reply) => {
   if (err instanceof HttpError) {
+    if (err.retryAfterSeconds) reply.header("Retry-After", String(err.retryAfterSeconds));
     return reply.code(err.statusCode).send({ error: err.code, message: err.message });
   }
   const code = String(err?.code || "");
@@ -881,12 +893,41 @@ app.patch("/api/admin/projects/:id", async (req) => {
   return { ok: true, ...result };
 });
 
+app.get("/api/admin/registration", async (req) => {
+  requireAdminConsole(req);
+  return getRegistrationAdminView();
+});
+
+app.put("/api/admin/registration/smtp", async (req) => {
+  const actor = requireAdminConsole(req);
+  try {
+    saveSmtpConfig(body(req), actor);
+    syncRegistrationRuntime();
+    return getRegistrationAdminView();
+  } catch (err) {
+    if (err instanceof EmailAdminError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
+app.post("/api/admin/registration/smtp/test", async (req) => {
+  const actor = requireAdminConsole(req);
+  try {
+    await testSmtpEmail(body(req).to, actor);
+    return { ok: true, ...getRegistrationAdminView() };
+  } catch (err) {
+    if (err instanceof EmailAdminError) throw new HttpError(err.statusCode, err.code, err.message);
+    throw err;
+  }
+});
+
 app.put("/api/admin/settings/:key", async (req) => {
   const actor = requireAdminConsole(req);
   const key = String((req.params as any).key || "");
   try {
     const setting = updateRuntimeSetting(key, body(req).value, actor);
     applyRuntimeSettings();
+    syncRegistrationRuntime();
     return { setting, settings: listSettings() };
   } catch (err) {
     if (err instanceof SettingError) throw new HttpError(err.statusCode, err.code, err.message);
@@ -900,6 +941,7 @@ app.delete("/api/admin/settings/:key", async (req) => {
   try {
     const setting = resetRuntimeSetting(key, actor);
     applyRuntimeSettings();
+    syncRegistrationRuntime();
     return { setting, settings: listSettings() };
   } catch (err) {
     if (err instanceof SettingError) throw new HttpError(err.statusCode, err.code, err.message);
@@ -916,6 +958,7 @@ app.get("/api/auth/status", async (req) => {
     features: {
       adminConsole: config.adminConsoleEnabled && user?.role === "admin",
       maxUploadBytes: getRuntimeSettings().uploadMaxBytes,
+      registration: registrationAvailable(),
     },
   };
 });
@@ -955,6 +998,33 @@ app.post("/api/auth/setup", async (req, reply) => {
   const session = createSession(id);
   const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
   return reply.header("Set-Cookie", session.cookie).code(201).send({ user: publicUser(user), pageId });
+});
+
+function registrationHttpError(err: RegistrationError, req: FastifyRequest): HttpError {
+  if (err.cause) req.log.error({ err: err.cause }, "registration email delivery failed");
+  return new HttpError(err.statusCode, err.code, err.message, err.retryAfterSeconds);
+}
+
+app.post("/api/auth/register/code", async (req, reply) => {
+  try {
+    const result = await sendRegistrationCode(body(req).email, req.ip || "unknown");
+    return reply.send(result);
+  } catch (err) {
+    if (err instanceof RegistrationError) throw registrationHttpError(err, req);
+    throw err;
+  }
+});
+
+app.post("/api/auth/register", async (req, reply) => {
+  try {
+    const result = registerAccount(body(req), req.ip || "unknown");
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now());
+    const session = createSession(result.user.id);
+    return reply.header("Set-Cookie", session.cookie).code(201).send({ user: publicUser(result.user), pageId: result.pageId });
+  } catch (err) {
+    if (err instanceof RegistrationError) throw registrationHttpError(err, req);
+    throw err;
+  }
 });
 
 app.post("/api/auth/login", async (req, reply) => {
@@ -1916,6 +1986,7 @@ if (fs.existsSync(indexHtml)) {
 async function main() {
   applyRuntimeSettings();
   bootstrapAdminIfConfigured();
+  syncRegistrationRuntime();
   // Ensure an existing database always has an owner before serving.
   const backfilled = backfillSearchIndex();
   if (backfilled > 0) console.log(`search index: backfilled ${backfilled} document(s)`);
@@ -1931,7 +2002,7 @@ async function main() {
     }
   })();
   console.log(
-    `Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${effectiveStorage}, uploadCeiling=${config.maxUploadBytes}, adminConsole=${config.adminConsoleEnabled ? "on" : "off"}`,
+    `Pageberth API on ${config.host}:${config.port}, collaboration on 127.0.0.1:${config.collabPort}, storage=${effectiveStorage}, uploadCeiling=${config.maxUploadBytes}, adminConsole=${config.adminConsoleEnabled ? "on" : "off"}, registration=${registrationAvailable() ? "on" : "off"}, smtp=${config.smtp.configured ? "on" : "off"}`,
   );
   // Recycle-bin retention: sweep on boot and every 6 hours; stale batches are purged with their orphaned assets.
   const sweep = () => {
@@ -1950,6 +2021,7 @@ async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   stopDiagnostics();
+  shutdownRegistrationRuntime();
   app.log.info(`Shutting down (${signal})…`);
   try {
     await closeMcp();

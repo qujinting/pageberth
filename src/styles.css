@@ -717,6 +717,21 @@ textarea::selection {
   flex: none;
   margin-top: 1px;
 }
+.form-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--green-soft);
+  color: var(--green-text);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.form-success svg {
+  flex: none;
+  margin-top: 1px;
+}
 
 .toast-stack {
   position: fixed;
@@ -1807,6 +1822,65 @@ html[data-theme="dark"] .auth-page {
 .auth-submit {
   margin-top: 6px;
   height: 46px;
+}
+.auth-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.auth-code-input-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.auth-code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+.auth-code-btn {
+  flex: none;
+  height: 44px;
+  min-width: 116px;
+  padding: 0 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.auth-switch {
+  margin: 18px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+  text-align: center;
+}
+.auth-switch a {
+  color: var(--accent-text);
+  font-weight: 650;
+  margin-left: 4px;
+}
+.auth-switch a:hover {
+  text-decoration: underline;
+}
+.auth-card-register .auth-main {
+  padding-top: 34px;
+  padding-bottom: 32px;
+}
+.auth-card-register .auth-aside-copy {
+  margin-top: 40px;
+}
+.auth-card-register .auth-aside-art {
+  margin-top: 22px;
+}
+.auth-card-register .auth-title {
+  font-size: 28px;
+}
+.auth-card-register .auth-sub {
+  margin-top: 8px;
+}
+.auth-card-register .auth-form {
+  gap: 13px;
+  margin-top: 22px;
+}
+.auth-card-register .auth-note {
+  margin-top: 14px;
 }
 .auth-note {
   margin: 20px 0 0;
@@ -6724,6 +6798,9 @@ html[data-theme="dark"] .cmdk-backdrop {
   .auth-main {
     padding: 38px 34px 32px;
   }
+  .auth-card-register .auth-main {
+    padding: 30px 34px 28px;
+  }
   .auth-mobile-brand {
     display: block;
   }
@@ -6971,6 +7048,9 @@ html[data-theme="dark"] .cmdk-backdrop {
   }
   .auth-main {
     padding: 30px 22px 26px;
+  }
+  .auth-card-register .auth-main {
+    padding: 26px 22px 24px;
   }
   .auth-title {
     font-size: 26px;

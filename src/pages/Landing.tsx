@@ -44,10 +44,10 @@ const FEATURES = [
 ];
 
 export default function Landing() {
-  const { user, needsSetup } = useAuth();
+  const { user, needsSetup, features } = useAuth();
   const { brand } = useBranding();
-  const primaryTo = user ? "/app" : needsSetup ? "/setup" : "/login";
-  const primaryLabel = user ? "进入我的文档" : needsSetup ? "创建管理员账号" : "开始使用";
+  const primaryTo = user ? "/app" : needsSetup ? "/setup" : features.registration ? "/register" : "/login";
+  const primaryLabel = user ? "进入我的文档" : needsSetup ? "创建管理员账号" : features.registration ? "免费注册" : "登录";
 
   return (
     <div className="landing">
@@ -69,7 +69,7 @@ export default function Landing() {
                   登录
                 </Link>
                 <Link to={primaryTo} className="btn btn-primary btn-sm">
-                  {needsSetup ? "初始化" : "免费开始"} <ArrowRight size={15} />
+                  {needsSetup ? "初始化" : features.registration ? "免费注册" : "开始使用"} <ArrowRight size={15} />
                 </Link>
               </>
             )}
@@ -208,7 +208,7 @@ export default function Landing() {
               <span className="section-kicker">YOUR SPACE, YOUR RULES</span>
               <h2>每个人都有自己的文档空间。</h2>
               <p>
-                账号由管理员邀请创建，但文档只属于创建者本人：管理员看不到、搜不到，也不能转交或重置密码。需要给别人看时，为单个页面生成只读链接，随时轮换、设置有效期或停用。
+                {features.registration ? "新用户可用邮箱验证码自助注册普通账号，" : "账号由管理员邀请创建，"}但文档只属于创建者本人：管理员看不到、搜不到，也不能转交或重置密码。需要给别人看时，为单个页面生成只读链接，随时轮换、设置有效期或停用。
               </p>
               <ul className="collab-points">
                 <li>

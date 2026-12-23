@@ -161,6 +161,35 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS email_verification_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL COLLATE NOCASE,
+  purpose TEXT NOT NULL DEFAULT 'register' CHECK (purpose IN ('register')),
+  code_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  invalidated_at INTEGER NULL,
+  consumed_at INTEGER NULL
+);
+
+CREATE TABLE IF NOT EXISTS smtp_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  secure INTEGER NOT NULL DEFAULT 0,
+  username TEXT NOT NULL DEFAULT '',
+  password_enc TEXT NOT NULL DEFAULT '',
+  from_address TEXT NOT NULL,
+  from_name TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+  updated_at INTEGER NOT NULL,
+  last_test_at INTEGER NULL,
+  last_test_ok INTEGER NULL,
+  last_test_error TEXT NULL
+);
+
 CREATE TABLE IF NOT EXISTS admin_audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   actor_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
@@ -337,6 +366,8 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client ON oauth_tokens(user_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_assets_backend ON assets(storage_backend_id);
+CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_verification_codes(email, purpose, id DESC);
+CREATE INDEX IF NOT EXISTS idx_email_codes_created ON email_verification_codes(created_at);
 `);
 
 db.pragma("foreign_keys = ON");

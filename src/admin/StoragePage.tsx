@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ApiError, api, errorMessage } from "../api";
-import { ConfirmDialog, Spinner } from "../components/ui";
+import { ConfirmDialog, Modal, Spinner } from "../components/ui";
 import { useToast } from "../toast";
 import { formatBytes, formatTime, type StorageAdminView, type StorageBackend } from "./types";
 
@@ -21,6 +21,7 @@ const EMPTY_FORM = {
   region: "oss-cn-qingdao",
   bucket: "",
   endpoint: "",
+  internalEndpoint: "",
   accessKeyId: "",
   accessKeySecret: "",
 };
@@ -38,6 +39,9 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
   const [switchingId, setSwitchingId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<StorageBackend | null>(null);
   const [deleting, setDeleting] = React.useState(false);
+  const [networkTarget, setNetworkTarget] = React.useState<StorageBackend | null>(null);
+  const [networkDraft, setNetworkDraft] = React.useState("");
+  const [savingNetwork, setSavingNetwork] = React.useState(false);
 
   const load = React.useCallback(
     async (refresh = false) => {
@@ -131,6 +135,27 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
     }
   }
 
+  async function saveNetwork(e: React.FormEvent) {
+    e.preventDefault();
+    if (!networkTarget || savingNetwork) return;
+    setSavingNetwork(true);
+    const next = networkDraft.trim();
+    try {
+      const data = await api<{ storage: StorageAdminView }>(`/api/admin/storage/oss/${encodeURIComponent(networkTarget.id)}/internal-endpoint`, {
+        method: "PUT",
+        json: { internalEndpoint: next },
+      });
+      setStorage(data.storage);
+      setNetworkTarget(null);
+      toast.success(next ? "服务端访问已切换为内网 Endpoint，请重新测试连接" : "服务端访问已切回公网 Endpoint");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onAuthLost();
+      toast.error(errorMessage(err));
+    } finally {
+      setSavingNetwork(false);
+    }
+  }
+
   if (loading) return <div className="ops-loading"><Spinner size={24} /> 正在读取存储配置…</div>;
   if (!storage) return <div className="ops-error-box">{error || "暂时无法读取存储配置"}<button type="button" className="btn btn-secondary" onClick={() => void load()}>重试</button></div>;
 
@@ -173,7 +198,8 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
               <label><span>配置名称</span><input className="text-input" value={form.name} maxLength={40} onChange={(e) => patchForm("name", e.target.value)} placeholder="可选，默认使用 Bucket 名" autoComplete="off" /></label>
               <label><span>Region</span><input className="text-input" value={form.region} maxLength={64} required onChange={(e) => patchForm("region", e.target.value)} placeholder="oss-cn-qingdao" autoComplete="off" /></label>
               <label><span>Bucket</span><input className="text-input" value={form.bucket} maxLength={63} required onChange={(e) => patchForm("bucket", e.target.value)} placeholder="your-private-bucket" autoComplete="off" /></label>
-              <label><span>Endpoint</span><input className="text-input" value={form.endpoint} maxLength={300} onChange={(e) => patchForm("endpoint", e.target.value)} placeholder="可选，默认按 Region 推导" autoComplete="off" /></label>
+              <label><span>公网 Endpoint</span><input className="text-input" value={form.endpoint} maxLength={300} onChange={(e) => patchForm("endpoint", e.target.value)} placeholder="可选，浏览器签名使用，默认按 Region 推导" autoComplete="off" /></label>
+              <label><span>内网 Endpoint</span><input className="text-input" value={form.internalEndpoint} maxLength={300} onChange={(e) => patchForm("internalEndpoint", e.target.value)} placeholder="同地域 ECS 填 https://oss-cn-qingdao-internal.aliyuncs.com" autoComplete="off" /></label>
               <label><span>AccessKey ID</span><input className="text-input" value={form.accessKeyId} maxLength={128} required onChange={(e) => patchForm("accessKeyId", e.target.value)} placeholder="只写入加密凭据，不回显" autoComplete="off" spellCheck={false} /></label>
               <label><span>AccessKey Secret</span><input className="text-input" type="password" value={form.accessKeySecret} maxLength={256} required onChange={(e) => patchForm("accessKeySecret", e.target.value)} placeholder="加密保存" autoComplete="new-password" spellCheck={false} /></label>
             </div>
@@ -219,9 +245,14 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
                     <strong>{backend.name}</strong>
                     {backend.isWriteTarget && <span className="ops-target-badge">当前写入</span>}
                     {backend.origin === "env" && <span className="ops-source source-env">环境变量导入</span>}
+                    {backend.usesInternalEndpoint ? <span className="ops-route-badge is-internal">服务端走内网</span> : <span className="ops-route-badge is-public">服务端走公网</span>}
                   </div>
                   <div className="ops-storage-item-meta">
-                    <span>{backend.region}</span><i /><span>{backend.bucket}</span><i /><span title={backend.endpoint || "默认 Endpoint"}>{backend.endpoint || "默认 Endpoint"}</span><i /><span>AK {backend.accessKeyHint}</span>
+                    <span>{backend.region}</span><i /><span>{backend.bucket}</span><i /><span>AK {backend.accessKeyHint}</span>
+                  </div>
+                  <div className="ops-storage-item-meta ops-storage-route">
+                    <span>服务端</span><span title={backend.serverEndpoint || "按 Region 推导的默认 Endpoint"}>{backend.serverEndpoint || "默认 Endpoint"}</span><i />
+                    <span>浏览器签名</span><span title={backend.endpoint || "按 Region 推导的默认 Endpoint"}>{backend.endpoint || "默认 Endpoint"}</span>
                   </div>
                   <div className="ops-storage-item-meta">
                     <span>{backend.assetCount} 张图片</span><i /><span>{formatBytes(backend.assetBytes)}</span><i />
@@ -233,6 +264,7 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
                   {backend.lastTestOk === false && backend.lastTestError && <div className="ops-storage-error" title={backend.lastTestError}>{backend.lastTestError}</div>}
                 </div>
                 <div className="ops-storage-item-actions">
+                  <button type="button" className="btn btn-secondary ops-btn" onClick={() => { setNetworkTarget(backend); setNetworkDraft(backend.internalEndpoint); }} disabled={testingId !== null || switchingId !== null}>{backend.usesInternalEndpoint ? "修改内网" : "配置内网"}</button>
                   <button type="button" className="btn btn-secondary ops-btn" onClick={() => void testBackend(backend)} disabled={testingId !== null || switchingId !== null}>{testingId === backend.id ? "测试中…" : backend.lastTestOk === null ? "测试连接" : "重新测试"}</button>
                   {!backend.isWriteTarget && (
                     <button type="button" className="btn btn-primary ops-btn" onClick={() => void switchTarget(backend.id, backend.name)} disabled={locked || backend.lastTestOk !== true || Boolean(switchingId)} title={backend.lastTestOk !== true ? "请先通过连接测试" : locked ? "写入目标由环境变量锁定" : "切换新图片写入目标"}>{switchingId === backend.id ? "切换中…" : "设为写入目标"}</button>
@@ -247,6 +279,23 @@ export function StoragePage({ onAuthLost }: { onAuthLost: () => void }) {
           )}
         </div>
       </section>
+
+      <Modal open={Boolean(networkTarget)} onClose={() => { if (!savingNetwork) setNetworkTarget(null); }} title="配置 OSS 服务端访问线路" width={540}>
+        <form className="ops-storage-network-form" onSubmit={(e) => void saveNetwork(e)}>
+          <label>
+            <span>内网 Endpoint</span>
+            <input className="text-input" value={networkDraft} maxLength={300} onChange={(e) => setNetworkDraft(e.target.value)} placeholder="https://oss-cn-qingdao-internal.aliyuncs.com" autoComplete="off" spellCheck={false} />
+          </label>
+          <p>服务端上传、读取、测试与删除走内网 Endpoint；浏览器签名 URL 仍使用公网 Endpoint。留空则服务端也走公网 Endpoint。</p>
+          <div className="ops-storage-form-foot">
+            <span><ShieldCheck size={14} />修改线路后会清空旧测试结果，需要重新测试。</span>
+            <div>
+              <button type="button" className="btn btn-secondary ops-btn" onClick={() => setNetworkTarget(null)} disabled={savingNetwork}>取消</button>
+              <button type="submit" className="btn btn-primary ops-btn" disabled={savingNetwork}>{savingNetwork ? "正在保存…" : "保存线路"}</button>
+            </div>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -124,6 +124,9 @@ export interface StorageBackend {
   region: string;
   bucket: string;
   endpoint: string;
+  internalEndpoint: string;
+  serverEndpoint: string;
+  usesInternalEndpoint: boolean;
   accessKeyHint: string;
   origin: "admin" | "env";
   assetCount: number;
@@ -185,6 +188,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "storage.create": "新增 OSS 配置",
   "storage.test": "测试 OSS 连接",
   "storage.target": "切换图片写入目标",
+  "storage.network": "调整 OSS 服务端访问线路",
   "storage.delete": "删除 OSS 配置",
   "bootstrap.admin": "自动引导管理员",
 };

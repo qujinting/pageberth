@@ -40,6 +40,7 @@ import {
   putObject,
   readLocalObject,
   readObject,
+  setOssInternalEndpoint,
   setStorageWriteTarget,
   signedObjectUrl,
   sniffImage,
@@ -795,6 +796,26 @@ app.post("/api/admin/storage/oss/:id/test", async (req) => {
       if (err.code === "STORAGE_TEST_FAILED") writeAdminAudit(actor, "storage.test", `storage:${id}`, err.message);
       throw new HttpError(err.statusCode, err.code, err.message);
     }
+    throw err;
+  }
+});
+
+app.put("/api/admin/storage/oss/:id/internal-endpoint", async (req) => {
+  const actor = requireAdminConsole(req);
+  const id = String((req.params as any).id || "");
+  const internalEndpoint = typeof body(req).internalEndpoint === "string" ? body(req).internalEndpoint : "";
+  try {
+    const storage = setOssInternalEndpoint(id, internalEndpoint, actor.id);
+    const backend = storage.backends.find((b) => b.id === id);
+    writeAdminAudit(
+      actor,
+      "storage.network",
+      `storage:${id}`,
+      backend?.usesInternalEndpoint ? `服务端访问切换为内网 Endpoint：${backend.internalEndpoint}` : "服务端访问切换为公网 Endpoint",
+    );
+    return { storage };
+  } catch (err) {
+    if (err instanceof StorageError) throw new HttpError(err.statusCode, err.code, err.message);
     throw err;
   }
 });

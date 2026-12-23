@@ -87,6 +87,9 @@ export interface StorageBackendView {
   region: string;
   bucket: string;
   endpoint: string;
+  internalEndpoint: string;
+  serverEndpoint: string;
+  usesInternalEndpoint: boolean;
   accessKeyHint: string;
   origin: "admin" | "env";
   assetCount: number;
@@ -238,6 +241,9 @@ function serializeBackend(row: StorageBackendRow, targetId: string, stats: Map<s
     region: row.region,
     bucket: row.bucket,
     endpoint: row.endpoint,
+    internalEndpoint: row.internal_endpoint || "",
+    serverEndpoint: row.internal_endpoint || row.endpoint || "",
+    usesInternalEndpoint: Boolean(row.internal_endpoint),
     accessKeyHint: row.access_key_hint,
     origin: row.origin,
     assetCount: stat.count,
@@ -300,6 +306,7 @@ export function createOssBackend(input: Record<string, unknown>, createdBy: stri
   const bucket = parseOssText(input, "bucket", "Bucket", 63).toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket)) throw new StorageError(400, "STORAGE_CONFIG_INVALID", "Bucket 名称格式不正确");
   const endpoint = parseEndpoint(input.endpoint, "Endpoint");
+  const internalEndpoint = parseEndpoint(input.internalEndpoint, "内网 Endpoint");
   const accessKeyId = parseOssText(input, "accessKeyId", "AccessKey ID", 128);
   const accessKeySecret = parseOssText(input, "accessKeySecret", "AccessKey Secret", 256);
   const nameRaw = typeof input.name === "string" ? input.name.trim() : "";
@@ -311,34 +318,49 @@ export function createOssBackend(input: Record<string, unknown>, createdBy: stri
   db.prepare(
     `INSERT INTO storage_backends
        (id, name, kind, region, bucket, endpoint, internal_endpoint, credentials_enc, access_key_hint, origin, created_by, created_at, updated_at)
-     VALUES (?, ?, 'oss', ?, ?, ?, '', ?, ?, 'admin', ?, ?, ?)`,
-  ).run(id, name, region, bucket, endpoint, encrypted, maskAccessKey(accessKeyId), createdBy, t, t);
+     VALUES (?, ?, 'oss', ?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?)`,
+  ).run(id, name, region, bucket, endpoint, internalEndpoint, encrypted, maskAccessKey(accessKeyId), createdBy, t, t);
   return serializeBackend(backendById(id)!, getWriteTarget().id, backendStats());
 }
 
-function clientFor(row: StorageBackendRow): OSS {
-  const stamp = `${row.updated_at}:${row.credentials_enc}`;
-  const cached = clients.get(row.id);
+/** Server operations use the internal endpoint when configured; browser signing must stay public. */
+function clientFor(row: StorageBackendRow, mode: "server" | "public" = "server"): OSS {
+  const endpoint = mode === "server" ? row.internal_endpoint || row.endpoint : row.endpoint;
+  const stamp = `${mode}:${row.updated_at}:${row.credentials_enc}:${endpoint}`;
+  const cacheKey = `${row.id}:${mode}`;
+  const cached = clients.get(cacheKey);
   if (cached && cached.stamp === stamp) return cached.client;
   const creds = decryptCredentials(row.credentials_enc);
   let loopback = false;
   try {
-    const u = new URL(row.endpoint);
+    const u = new URL(endpoint);
     loopback = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
   } catch {
     loopback = false;
   }
   const client = new OSS({
     region: row.region,
-    endpoint: row.endpoint || undefined,
+    endpoint: endpoint || undefined,
     bucket: row.bucket,
     accessKeyId: creds.accessKeyId,
     accessKeySecret: creds.accessKeySecret,
     secure: !loopback,
     ...(loopback ? { cname: true } : {}),
   });
-  clients.set(row.id, { stamp, client });
+  clients.set(cacheKey, { stamp, client });
   return client;
+}
+
+export function setOssInternalEndpoint(id: string, rawInternalEndpoint: unknown, _updatedBy: string | null): StorageAdminView {
+  ensureStorageRuntimeInitialized();
+  const row = backendById(id);
+  if (!row) throw new StorageError(404, "STORAGE_BACKEND_NOT_FOUND", "OSS 配置不存在");
+  const internalEndpoint = parseEndpoint(rawInternalEndpoint, "内网 Endpoint");
+  db.prepare(
+    "UPDATE storage_backends SET internal_endpoint = ?, updated_at = ?, last_test_at = NULL, last_test_ok = NULL, last_test_error = NULL WHERE id = ?",
+  ).run(internalEndpoint, now(), id);
+  clients.delete(`${id}:server`);
+  return getStorageAdminView();
 }
 
 function safeOssError(err: unknown, creds?: OssCredentials): string {
@@ -364,7 +386,7 @@ export async function testOssBackend(id: string): Promise<{ ok: true; testedAt: 
   let stage = "写入测试";
   try {
     creds = decryptCredentials(row.credentials_enc);
-    client = clientFor(row);
+    client = clientFor(row, "server");
     await client.put(probeKey, payload, { mime: "text/plain", headers: { "Cache-Control": "no-store" } });
     stage = "读取测试";
     const got: any = await client.get(probeKey);
@@ -428,7 +450,8 @@ export function deleteOssBackend(id: string): StorageAdminView {
     throw new StorageError(409, "STORAGE_BACKEND_IN_USE", `仍有 ${inUse} 张图片引用这份 OSS 配置，为保证旧图片可读，不能删除`);
   }
   db.prepare("DELETE FROM storage_backends WHERE id = ?").run(id);
-  clients.delete(id);
+  clients.delete(`${id}:server`);
+  clients.delete(`${id}:public`);
   return getStorageAdminView();
 }
 
@@ -450,7 +473,7 @@ export async function putObject(key: string, data: Buffer, mime: string, backend
   if (id !== LOCAL_ID) {
     const row = backendById(id);
     if (!row) throw new StorageError(502, "STORAGE_BACKEND_MISSING", "目标存储配置不存在");
-    await clientFor(row).put(key, data, {
+    await clientFor(row, "server").put(key, data, {
       mime,
       headers: { "Cache-Control": "public, max-age=31536000, immutable" },
     });
@@ -467,7 +490,7 @@ export function signedObjectUrl(key: string, expiresSeconds = 300, backendId?: s
   if (id === LOCAL_ID) return "";
   const row = backendById(id);
   if (!row) throw new StorageError(502, "STORAGE_BACKEND_MISSING", "图片所属的存储配置不存在");
-  return clientFor(row).signatureUrl(key, { expires: expiresSeconds });
+  return clientFor(row, "public").signatureUrl(key, { expires: expiresSeconds });
 }
 
 export function readLocalObject(key: string): Buffer | null {
@@ -489,7 +512,7 @@ export async function readObject(key: string, backendId?: string): Promise<Buffe
   try {
     const row = backendById(id);
     if (!row) return null;
-    const result: any = await clientFor(row).get(key);
+    const result: any = await clientFor(row, "server").get(key);
     const content = result?.content;
     if (Buffer.isBuffer(content)) return content;
     if (content instanceof Uint8Array) return Buffer.from(content);
@@ -511,7 +534,7 @@ export async function deleteObject(key: string, backendId?: string): Promise<voi
   }
   try {
     const row = backendById(id);
-    if (row) await clientFor(row).delete(key);
+    if (row) await clientFor(row, "server").delete(key);
   } catch {
     /* best-effort cleanup */
   }

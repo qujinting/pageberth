@@ -82,11 +82,16 @@ function parseVotes(raw: string): VoteMap {
 function PollView({ block, editor }: { block: any; editor: any }) {
   const ui = useEditorUi();
   const canEdit = ui.canEdit && editor.isEditable !== false;
-  // Public share visitors are read-only; only the signed-in owner of the page can edit/vote.
-  const pollEditable = canEdit;
+  // The page owner manages the poll. Editable-share guests may vote on it; they may also
+  // change its question/options only when the owner enables the per-poll「公开编辑」policy.
+  const isManager = ui.mode === "member" && canEdit;
+  const publicEdit: boolean = Boolean(block.props.publicEdit);
+  const pollEditable = canEdit && (isManager || publicEdit);
+  const canConfigurePublicEdit = isManager;
   const [editing, setEditing] = React.useState(false);
   const [questionDraft, setQuestionDraft] = React.useState("");
   const [multipleDraft, setMultipleDraft] = React.useState(false);
+  const [publicEditDraft, setPublicEditDraft] = React.useState(false);
   const [optionsDraft, setOptionsDraft] = React.useState<PollOption[]>([]);
 
   const question: string = block.props.question || "未命名投票";
@@ -107,10 +112,16 @@ function PollView({ block, editor }: { block: any; editor: any }) {
   const maxCount = Math.max(0, ...Array.from(counts.values()));
   const formOpen = editing && pollEditable;
 
+  React.useEffect(() => {
+    // Switching back to「仅投票」while an editable guest has the form open closes it live.
+    if (!pollEditable && editing) setEditing(false);
+  }, [pollEditable, editing]);
+
   function beginEdit() {
     if (!pollEditable) return;
     setQuestionDraft(question);
     setMultipleDraft(multiple);
+    setPublicEditDraft(publicEdit);
     setOptionsDraft(options.map((o) => ({ ...o })));
     setEditing(true);
   }
@@ -129,6 +140,8 @@ function PollView({ block, editor }: { block: any; editor: any }) {
       multiple: multipleDraft,
       options: JSON.stringify(cleaned),
     };
+    // Only the owner may change the guest editing policy; guest edits preserve the owner's choice.
+    if (canConfigurePublicEdit) props.publicEdit = publicEditDraft;
     editor.updateBlock(block.id, { props });
     setEditing(false);
   }
@@ -158,6 +171,17 @@ function PollView({ block, editor }: { block: any; editor: any }) {
           <span>投票</span>
           <span className="block-dot">·</span>
           <span>{multiple ? "多选" : "单选"}</span>
+          <span
+            className={`poll-access-badge ${publicEdit ? "open" : "locked"}`}
+            title={
+              publicEdit
+                ? "公开编辑：可编辑分享的访客也可以修改投票的问题、选项和选择方式"
+                : "仅投票：可编辑分享的访客只能参与投票，不能修改投票内容；文档所有者始终可编辑"
+            }
+          >
+            {publicEdit ? <Globe size={11} /> : <Lock size={11} />}
+            {publicEdit ? "公开编辑" : "仅投票"}
+          </span>
         </div>
         {pollEditable && !formOpen && (
           <button type="button" className="block-edit-btn" onClick={beginEdit}>
@@ -191,6 +215,38 @@ function PollView({ block, editor }: { block: any; editor: any }) {
               </div>
             </div>
           </div>
+          {canConfigurePublicEdit ? (
+            <div className="block-field poll-access-field">
+              <span>公开编辑权限</span>
+              <div className="seg-control poll-access-seg" role="group" aria-label="公开编辑权限">
+                <button
+                  type="button"
+                  className={!publicEditDraft ? "active" : ""}
+                  aria-pressed={!publicEditDraft}
+                  onClick={() => setPublicEditDraft(false)}
+                >
+                  <Lock size={12} /> 仅投票
+                </button>
+                <button
+                  type="button"
+                  className={publicEditDraft ? "active" : ""}
+                  aria-pressed={publicEditDraft}
+                  onClick={() => setPublicEditDraft(true)}
+                >
+                  <Globe size={12} /> 公开编辑
+                </button>
+              </div>
+              <p className="poll-access-desc">
+                {publicEditDraft
+                  ? "可编辑分享链接的访客也能修改问题、选项与选择方式；你作为文档所有者始终可编辑。"
+                  : "可编辑分享链接的访客只能参与投票，不能修改问题、选项与选择方式；你作为文档所有者始终可编辑。"}
+              </p>
+            </div>
+          ) : (
+            <div className="poll-access-note">
+              <Globe size={13} /> 文档所有者已开启「公开编辑」，你可以修改这个问题、选项与选择方式。
+            </div>
+          )}
           <div className="block-field">
             <span>选项</span>
             <div className="option-edit-list">
@@ -280,7 +336,7 @@ function PollView({ block, editor }: { block: any; editor: any }) {
                 <Lock size={12} /> 只读模式
               </span>
             ) : selected.length === 0 ? (
-              <span className="poll-hint">点击选项即可投票</span>
+              <span className="poll-hint">{!pollEditable ? "点击选项投票 · 投票内容由文档所有者设置" : "点击选项即可投票"}</span>
             ) : (
               <span className="poll-hint voted">已投票 · 再点一次可取消</span>
             )}
@@ -1020,12 +1076,18 @@ function resizeChecklistInput(el: HTMLTextAreaElement | null) {
 function ChecklistView({ block, editor }: { block: any; editor: any }) {
   const ui = useEditorUi();
   const canToggle = ui.canEdit && editor.isEditable !== false;
-  // Public share visitors are read-only; the signed-in owner has full checklist control.
-  const canEditContent = canToggle;
+  // The owner manages the checklist and its share policy. Editable-share guests may always
+  // tick existing rows; they may edit text/add/remove rows only when「公开编辑」is enabled.
+  const isManager = ui.mode === "member" && canToggle;
+  const publicEdit = Boolean(block.props.publicEdit);
+  const canEditContent = canToggle && (isManager || publicEdit);
+  const canConfigurePublicEdit = isManager;
   const title: string = typeof block.props.title === "string" ? block.props.title : "";
   const items = React.useMemo(() => parseChecklistItems(block.props.items || "[]"), [block.props.items]);
   const stats = checklistStats(items);
   const [titleDraft, setTitleDraft] = React.useState(title);
+  const [permOpen, setPermOpen] = React.useState(false);
+  const [permDraft, setPermDraft] = React.useState(false);
   const titleFocused = React.useRef(false);
   const inputRefs = React.useRef(new Map<string, HTMLTextAreaElement>());
   const inputWidths = React.useRef(new Map<HTMLTextAreaElement, number>());
@@ -1034,6 +1096,10 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
   React.useEffect(() => {
     if (!titleFocused.current) setTitleDraft(title);
   }, [title]);
+
+  React.useEffect(() => {
+    if (!canConfigurePublicEdit) setPermOpen(false);
+  }, [canConfigurePublicEdit]);
 
   // Keep wrapped multi-line items tall enough to show all text.
   React.useLayoutEffect(() => {
@@ -1142,6 +1208,25 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
     setTitleDraft(clean);
   }
 
+  function togglePermPanel() {
+    if (!canConfigurePublicEdit) return;
+    if (permOpen) {
+      setPermOpen(false);
+      return;
+    }
+    setPermDraft(publicEdit);
+    setPermOpen(true);
+  }
+
+  function savePublicEdit() {
+    if (!canConfigurePublicEdit) {
+      setPermOpen(false);
+      return;
+    }
+    editor.updateBlock(block.id, { props: { publicEdit: permDraft } });
+    setPermOpen(false);
+  }
+
   const complete = stats.total > 0 && stats.done === stats.total;
 
   return (
@@ -1186,10 +1271,61 @@ function ChecklistView({ block, editor }: { block: any; editor: any }) {
         ) : (
           <span className="checklist-title checklist-title-empty">待办清单</span>
         )}
+        {canConfigurePublicEdit && (
+          <button
+            type="button"
+            className={`checklist-access-btn ${publicEdit ? "open" : "locked"}`}
+            onClick={togglePermPanel}
+            aria-expanded={permOpen}
+            title="设置可编辑分享链接访客的清单权限"
+            aria-label="设置可编辑分享访问权限"
+          >
+            {publicEdit ? <Globe size={12} /> : <Lock size={12} />}
+            <span>{publicEdit ? "公开编辑" : "仅勾选"}</span>
+          </button>
+        )}
         <span className={`checklist-count ${complete ? "is-complete" : ""}`} aria-live="polite">
           {stats.total > 0 ? `${stats.done}/${stats.total} 已完成` : "待填写"}
         </span>
       </div>
+      {permOpen && canConfigurePublicEdit && (
+        <div className="block-form checklist-perm-form">
+          <div className="block-field poll-access-field">
+            <span>可编辑分享权限</span>
+            <div className="seg-control poll-access-seg" role="group" aria-label="可编辑分享权限">
+              <button
+                type="button"
+                className={!permDraft ? "active" : ""}
+                aria-pressed={!permDraft}
+                onClick={() => setPermDraft(false)}
+              >
+                <Lock size={12} /> 仅勾选
+              </button>
+              <button
+                type="button"
+                className={permDraft ? "active" : ""}
+                aria-pressed={permDraft}
+                onClick={() => setPermDraft(true)}
+              >
+                <Globe size={12} /> 公开编辑
+              </button>
+            </div>
+            <p className="poll-access-desc">
+              {permDraft
+                ? "可编辑分享链接的访客可以自由编辑清单：修改标题与条目内容、勾选/取消勾选、增删条目；你作为文档所有者始终可自由编辑。"
+                : "可编辑分享链接的访客只能勾选或取消勾选已有清单项，不能修改标题、条目内容，也不能增删条目；你作为文档所有者始终可自由编辑。"}
+            </p>
+          </div>
+          <div className="block-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPermOpen(false)}>
+              取消
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={savePublicEdit}>
+              <Check size={15} /> 保存权限设置
+            </button>
+          </div>
+        </div>
+      )}
       {stats.total > 0 && (
         <div className="checklist-progress" aria-hidden="true">
           <i style={{ width: `${stats.pct}%` }} />

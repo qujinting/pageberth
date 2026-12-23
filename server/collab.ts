@@ -116,7 +116,7 @@ export function broadcastToPage(pageId: string, message: Record<string, unknown>
 export interface CollabContext {
   kind: "member" | "share";
   pageId: string;
-  role: Role | "view";
+  role: Role | "view" | "edit";
   name: string;
   color: string;
   userId?: string;
@@ -170,14 +170,14 @@ export const collabServer = new Server<CollabContext>({
       const sharedPage = livePage(share.page_id);
       if (!sharedPage) throw new Error("Page unavailable");
       if (!canReadPublicPage(sharedPage)) throw publicExpiredCollabError();
-      // Public share visitors are always read-only.
-      connectionConfig.readOnly = true;
+      // View links are read-only; edit links are an owner-issued capability to write this page.
+      connectionConfig.readOnly = share.role === "view";
       return {
         kind: "share",
         pageId: share.page_id,
         shareId: share.id,
-        role: "view",
-        name: "只读访客",
+        role: share.role,
+        name: share.role === "view" ? "只读访客" : "协作访客",
         color: pickColor(share.id),
       } satisfies CollabContext;
     }

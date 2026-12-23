@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link, useParams } from "react-router-dom";
-import { Clock3, CircleAlert, Eye, Link2Off, Lock, Moon, RefreshCw, Sun, Users } from "lucide-react";
+import { Clock3, CircleAlert, Eye, Link2Off, Lock, Moon, PencilLine, RefreshCw, ShieldCheck, Sun, Users } from "lucide-react";
 import { ApiError, api, errorMessage } from "../api";
 import { useBranding } from "../branding";
 import { Avatar, Logo, Spinner } from "../components/ui";
@@ -8,18 +8,21 @@ import { DocEditor, type CollabStatus } from "../editor/DocEditor";
 import { createGuestIdentity, type GuestIdentity } from "../fingerprint";
 import { useToast } from "../toast";
 import type { PresenceUser, ShareRole } from "../types";
+import { useUnsavedChangesWarning } from "../unsavedChanges";
 import { useDarkTheme } from "../utils";
 
 interface SharePageInfo {
   id: string;
   title: string;
   role: ShareRole;
-  canEdit: false;
+  canEdit: boolean;
   updatedAt: number;
   publicExpiresAt: number | null;
 }
 
 type Phase = "resolving" | "ready" | "invalid" | "expired" | "error";
+
+const SHARE_BODY_SAVE_QUIET_MS = 1000;
 
 export default function ShareView() {
   const { token = "" } = useParams();
@@ -35,6 +38,60 @@ export default function ShareView() {
   const [status, setStatus] = React.useState<CollabStatus>("connecting");
   const [reloadKey, setReloadKey] = React.useState(0);
   const [guest, setGuest] = React.useState<GuestIdentity | null>(null);
+  const [localPendingSave, setLocalPendingSave] = React.useState(false);
+  const localDirtyRef = React.useRef(false);
+  const lastLocalEditPerfRef = React.useRef(-Infinity);
+  const localSettleTimerRef = React.useRef<number | null>(null);
+
+  useUnsavedChangesWarning(localPendingSave);
+
+  const handleLocalChange = React.useCallback(() => {
+    localDirtyRef.current = true;
+    lastLocalEditPerfRef.current = performance.now();
+    setLocalPendingSave(true);
+    if (localSettleTimerRef.current !== null) {
+      window.clearTimeout(localSettleTimerRef.current);
+      localSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStored = React.useCallback(() => {
+    if (!localDirtyRef.current) return;
+    const quietFor = performance.now() - lastLocalEditPerfRef.current;
+    if (quietFor >= SHARE_BODY_SAVE_QUIET_MS) {
+      if (localSettleTimerRef.current !== null) {
+        window.clearTimeout(localSettleTimerRef.current);
+        localSettleTimerRef.current = null;
+      }
+      localDirtyRef.current = false;
+      setLocalPendingSave(false);
+    } else if (localSettleTimerRef.current === null) {
+      const remaining = Math.max(40, SHARE_BODY_SAVE_QUIET_MS - quietFor);
+      localSettleTimerRef.current = window.setTimeout(() => {
+        localSettleTimerRef.current = null;
+        if (!localDirtyRef.current) return;
+        localDirtyRef.current = false;
+        setLocalPendingSave(false);
+      }, remaining);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    localDirtyRef.current = false;
+    lastLocalEditPerfRef.current = -Infinity;
+    setLocalPendingSave(false);
+    if (localSettleTimerRef.current !== null) {
+      window.clearTimeout(localSettleTimerRef.current);
+      localSettleTimerRef.current = null;
+    }
+    return () => {
+      localDirtyRef.current = false;
+      if (localSettleTimerRef.current !== null) {
+        window.clearTimeout(localSettleTimerRef.current);
+        localSettleTimerRef.current = null;
+      }
+    };
+  }, [token]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -125,6 +182,7 @@ export default function ShareView() {
     return list;
   }, [presence]);
   const onlineCount = Math.max(1, uniquePresence.length);
+  const role: ShareRole = info?.role || "view";
 
   if (phase === "resolving" || (phase === "ready" && !guest)) {
     return (
@@ -207,6 +265,7 @@ export default function ShareView() {
     reconnecting: "连接中断，正在重连…",
     error: "协同连接已断开",
   };
+  const syncLabel = role === "edit" && status === "synced" && localPendingSave ? "正在保存修改…" : statusLabel[status];
 
   return (
     <div className="share-view">
@@ -230,10 +289,11 @@ export default function ShareView() {
             </div>
           )}
           <span className="share-online-count">
-            <Users size={14} /> {onlineCount} 人正在看
+            <Users size={14} /> {onlineCount} 人{role === "edit" ? "协作中" : "正在看"}
           </span>
-          <span className="share-role-pill role-view">
-            <Eye size={14} /> 只读分享
+          <span className={`share-role-pill role-${role}`}>
+            {role === "edit" ? <PencilLine size={14} /> : <Eye size={14} />}
+            {role === "edit" ? "可编辑分享" : "只读分享"}
           </span>
           <button
             type="button"
@@ -249,17 +309,34 @@ export default function ShareView() {
 
       <div className="share-scroll">
         <div className="share-banner-row">
-          <div className="share-banner view">
-            <Lock size={14} />
-            <span>你正在查看只读分享，内容由文档所有者实时更新。访客只能查看，不能编辑、投票或上传内容。</span>
-          </div>
+          {role === "edit" ? (
+            <div className="share-banner edit">
+              <ShieldCheck size={16} />
+              <div className="share-banner-text">
+                <span>你正在通过可编辑分享访问此页面，修改会实时同步给所有协作者，并保存到文档中；页面所有权仍归创建者。</span>
+                <span
+                  className="share-self-id"
+                  title={`访客标识由浏览器环境指纹与本地标识生成（指纹摘要 ${guest.fpCode}），同一浏览器会保持一致；仅用于区分在线协作者与投票身份`}
+                >
+                  <i style={{ background: guest.color }} />
+                  你的访客标识：<strong>{guest.name}</strong>
+                  <em>{guest.device}</em>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="share-banner view">
+              <Lock size={14} />
+              <span>你正在查看只读分享，内容由创建者实时更新。如需参与编辑，请向分享者获取可编辑链接。</span>
+            </div>
+          )}
         </div>
 
         <article className="share-paper">
           <div className="share-paper-kicker">
             <span>SHARED DOCUMENT</span>
             <span className={`share-sync-dot status-${status}`}>
-              <i /> {statusLabel[status]}
+              <i /> {syncLabel}
             </span>
           </div>
           <h1 className="share-title">{info.title || "未命名"}</h1>
@@ -270,15 +347,15 @@ export default function ShareView() {
               pageId={info.id}
               mode="share"
               shareToken={token}
-              role="view"
+              role={role}
               user={guest}
               theme={dark ? "dark" : "light"}
               onPresence={setPresence}
               onStatus={setStatus}
+              onLocalChange={handleLocalChange}
+              onStored={handleStored}
               onRemotePage={(meta) => {
-                if (meta.publicExpiresAt !== undefined) {
-                  setInfo((prev) => (prev ? { ...prev, publicExpiresAt: meta.publicExpiresAt ?? null } : prev));
-                }
+                setInfo((prev) => (prev ? { ...prev, title: meta.title || prev.title, publicExpiresAt: meta.publicExpiresAt !== undefined ? meta.publicExpiresAt ?? null : prev.publicExpiresAt } : prev));
               }}
               onAuthError={(reason) => {
                 if (String(reason || "").includes("PUBLIC_EXPIRED")) setExpired(true);
@@ -301,7 +378,7 @@ export default function ShareView() {
               <Link2Off size={26} />
             </span>
             <h2>分享已失效</h2>
-            <p>分享者已停用或轮换了这条链接，当前页面不再可访问。</p>
+            <p>创建者已停用或轮换了这条分享链接，当前页面无法继续访问或保存修改。</p>
             <Link to="/" className="btn btn-secondary">
               返回{brand.nameZh}
             </Link>

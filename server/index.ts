@@ -1606,34 +1606,38 @@ app.delete("/api/trash/:id", async (req) => {
   return { ok: true, ...res };
 });
 
-// ───────────────────────── page shares (owner only, read-only public link) ─────────────────────────
+// ───────────────────────── page shares (owner-issued view/edit public links) ─────────────────────────
 
 app.get("/api/pages/:id/shares", async (req) => {
   const id = String((req.params as any).id);
   const { page } = requirePageOwner(req, id);
-  const row = db
-    .prepare("SELECT * FROM page_shares WHERE page_id = ? AND role = 'view' AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-    .get(id) as ShareRow | undefined;
-  return { shares: { view: row ? shareLink(row) : null }, publicExpiresAt: page.public_expires_at ?? null };
+  const rows = db
+    .prepare("SELECT * FROM page_shares WHERE page_id = ? AND status = 'active' ORDER BY created_at DESC")
+    .all(id) as ShareRow[];
+  const shares: { view: ReturnType<typeof shareLink> | null; edit: ReturnType<typeof shareLink> | null } = { view: null, edit: null };
+  for (const row of rows) {
+    if ((row.role === "view" || row.role === "edit") && !shares[row.role]) shares[row.role] = shareLink(row);
+  }
+  return { shares, publicExpiresAt: page.public_expires_at ?? null };
 });
 
 app.post("/api/pages/:id/shares", async (req, reply) => {
   const id = String((req.params as any).id);
   const { user, page } = requirePageOwner(req, id);
   const role = body(req).role;
-  if (role !== "view") throw new HttpError(400, "SHARE_READ_ONLY_ONLY", "公开分享仅支持只读访问");
+  if (role !== "view" && role !== "edit") throw new HttpError(400, "BAD_SHARE_ROLE", "分享角色只能是只读或可编辑");
   if (isPublicExpired(page)) {
     throw new HttpError(409, PUBLIC_EXPIRED_CODE, "公开有效期已结束，请先重新设置有效期或关闭有效期");
   }
   const existing = db
-    .prepare("SELECT * FROM page_shares WHERE page_id = ? AND role = 'view' AND status = 'active'")
-    .get(id) as ShareRow | undefined;
+    .prepare("SELECT * FROM page_shares WHERE page_id = ? AND role = ? AND status = 'active'")
+    .get(id, role) as ShareRow | undefined;
   if (existing) return { share: shareLink(existing) };
   const shareId = randomId();
   const token = shareTokenFor(shareId);
   db.prepare(
     "INSERT INTO page_shares (id, page_id, role, token_hash, status, created_by, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
-  ).run(shareId, id, "view", sha256Hex(token), user.id, now());
+  ).run(shareId, id, role, sha256Hex(token), user.id, now());
   const row = db.prepare("SELECT * FROM page_shares WHERE id = ?").get(shareId) as ShareRow;
   return reply.code(201).send({ share: shareLink(row) });
 });
@@ -1642,8 +1646,8 @@ app.delete("/api/pages/:id/shares/:role", async (req, reply) => {
   const id = String((req.params as any).id);
   requirePageOwner(req, id);
   const role = (req.params as any).role;
-  if (role !== "view") throw new HttpError(400, "SHARE_READ_ONLY_ONLY", "公开分享仅支持只读访问");
-  db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = ? WHERE page_id = ? AND role = 'view' AND status = 'active'").run(now(), id);
+  if (role !== "view" && role !== "edit") throw new HttpError(400, "BAD_SHARE_ROLE", "分享角色只能是只读或可编辑");
+  db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = ? WHERE page_id = ? AND role = ? AND status = 'active'").run(now(), id, role);
   disconnectPage(id);
   return reply.send({ ok: true });
 });
@@ -1652,18 +1656,18 @@ app.post("/api/pages/:id/shares/:role/rotate", async (req, reply) => {
   const id = String((req.params as any).id);
   const { user, page } = requirePageOwner(req, id);
   const role = (req.params as any).role;
-  if (role !== "view") throw new HttpError(400, "SHARE_READ_ONLY_ONLY", "公开分享仅支持只读访问");
+  if (role !== "view" && role !== "edit") throw new HttpError(400, "BAD_SHARE_ROLE", "分享角色只能是只读或可编辑");
   if (isPublicExpired(page)) {
     throw new HttpError(409, PUBLIC_EXPIRED_CODE, "公开有效期已结束，请先重新设置有效期或关闭有效期");
   }
   let shareId = "";
   db.transaction(() => {
     const t = now();
-    db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = ? WHERE page_id = ? AND role = 'view' AND status = 'active'").run(t, id);
+    db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = ? WHERE page_id = ? AND role = ? AND status = 'active'").run(t, id, role);
     shareId = randomId();
     db.prepare(
       "INSERT INTO page_shares (id, page_id, role, token_hash, status, created_by, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
-    ).run(shareId, id, "view", sha256Hex(shareTokenFor(shareId)), user.id, t);
+    ).run(shareId, id, role, sha256Hex(shareTokenFor(shareId)), user.id, t);
   })();
   disconnectPage(id);
   const row = db.prepare("SELECT * FROM page_shares WHERE id = ?").get(shareId) as ShareRow;
@@ -1744,24 +1748,25 @@ app.post("/api/shares/resolve", async (req, reply) => {
   if (!canReadPublicPage(page)) throw new HttpError(410, PUBLIC_EXPIRED_CODE, PUBLIC_EXPIRED_MESSAGE);
   return reply
     .header("Set-Cookie", shareCookie(token))
-    .send({ role: "view", pageId: share.page_id, title: page.title, token, publicExpiresAt: page.public_expires_at ?? null });
+    .send({ role: share.role, pageId: share.page_id, title: page.title, token, publicExpiresAt: page.public_expires_at ?? null });
 });
 
 app.get("/s/:token/api/page", async (req) => {
-  const { page } = requireShare(req);
+  const { share, page } = requireShare(req);
   return {
     id: page.id,
     title: page.title,
-    role: "view",
-    canEdit: false,
+    role: share.role,
+    canEdit: share.role === "edit",
     updatedAt: page.updated_at,
     publicExpiresAt: page.public_expires_at ?? null,
   };
 });
 
 app.post("/s/:token/api/assets", async (req, reply) => {
-  requireShare(req);
-  throw new HttpError(403, "SHARE_READ_ONLY", "公开分享仅支持只读访问，访客不能上传内容");
+  const { share, page } = requireShare(req);
+  if (share.role !== "edit") throw new HttpError(403, "SHARE_READ_ONLY", "该分享链接仅可查看，访客不能上传内容");
+  return handleImageUpload(req, reply, { pageId: page.id, userId: null, shareId: share.id });
 });
 
 app.get("/s/:token/api/assets/:id/content", async (req, reply) => {

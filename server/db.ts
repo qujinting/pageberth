@@ -319,10 +319,8 @@ if (!tableSql("users").includes("'admin'")) {
   }
 }
 
-// Public sharing is read-only from v3 onwards. Revoke every legacy editable link immediately.
-db.prepare("UPDATE page_shares SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?) WHERE role = 'edit' AND status = 'active'").run(
-  Date.now(),
-);
+// Legacy editable links were already revoked by the v3 migration. From v0.5.0 owners may
+// explicitly create new edit-role links again; active edit shares must survive restarts.
 
 db.exec(`
 DROP INDEX IF EXISTS idx_pages_list;

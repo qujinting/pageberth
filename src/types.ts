@@ -1,5 +1,5 @@
 export type Role = "admin" | "member";
-export type ShareRole = "view";
+export type ShareRole = "view" | "edit";
 
 export interface User {
   id: string;
@@ -31,6 +31,7 @@ export interface ShareLink {
 
 export interface SharesState {
   view: ShareLink | null;
+  edit: ShareLink | null;
 }
 
 export interface PresenceUser {

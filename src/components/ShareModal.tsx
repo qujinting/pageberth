@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CalendarClock, Check, Copy, Eye, Link2, RefreshCw, ShieldAlert, Square } from "lucide-react";
+import { CalendarClock, Check, Copy, Eye, Link2, PencilLine, RefreshCw, ShieldAlert, Square } from "lucide-react";
 import { api, errorMessage } from "../api";
 import { useToast } from "../toast";
 import type { ShareLink, ShareRole, SharesState } from "../types";
@@ -17,6 +17,13 @@ const CONFIG: Record<
     warn: "访客只能查看，不能修改文字、投票、图表或上传图片。",
     icon: <Eye size={19} />,
     tone: "view",
+  },
+  edit: {
+    title: "公开可编辑",
+    desc: "拿到链接的人无需登录即可进入这一页，和你及其他协作者实时编辑。",
+    warn: "任何拿到链接的人都可以修改正文、投票、图表并上传图片，请只发给信任的人；页面所有权仍属于你。",
+    icon: <PencilLine size={19} />,
+    tone: "edit",
   },
 };
 
@@ -43,7 +50,7 @@ export function ShareModal({
   pageTitle: string;
 }) {
   const toast = useToast();
-  const [shares, setShares] = React.useState<SharesState>({ view: null });
+  const [shares, setShares] = React.useState<SharesState>({ view: null, edit: null });
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<Pending>(null);
@@ -65,7 +72,7 @@ export function ShareModal({
     api<{ shares: SharesState; publicExpiresAt?: number | null }>(`/api/pages/${pageId}/shares`)
       .then((data) => {
         if (cancelled) return;
-        setShares({ view: data.shares.view ?? null });
+        setShares({ view: data.shares.view ?? null, edit: data.shares.edit ?? null });
         const expiresAt = data.publicExpiresAt ?? null;
         setPublicExpiresAt(expiresAt);
         setExpiryDraft(expiresAt);
@@ -111,7 +118,7 @@ export function ShareModal({
       setExpiryDraft(saved);
       setExpiryTouched(false);
       setClock(Date.now());
-      if (saved === null) toast.success("已关闭公开有效期，公开只读链接恢复长期有效");
+      if (saved === null) toast.success("已关闭公开有效期，只读与可编辑分享恢复长期有效");
       else toast.success(`公开有效期已更新为 ${formatExpiryTime(saved)}`);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -126,7 +133,7 @@ export function ShareModal({
     try {
       const data = await api<{ share: ShareLink }>(`/api/pages/${pageId}/shares`, { method: "POST", json: { role } });
       setShares((s) => ({ ...s, [role]: data.share }));
-      toast.success("公开只读链接已创建");
+      toast.success(role === "view" ? "只读分享链接已创建" : "可编辑分享链接已创建");
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -214,7 +221,7 @@ export function ShareModal({
                     </span>
                   )}
                 </div>
-                <p>约束本页的公开只读链接。到期后访客访问停止，仅你本人可以继续查看和编辑。</p>
+                <p>同时约束只读与可编辑分享。到期后链接暂停，仅你本人可以继续查看和编辑。</p>
               </div>
             </div>
 
@@ -276,7 +283,7 @@ export function ShareModal({
             )}
           </section>
 
-          {(["view"] as ShareRole[]).map((role) => {
+          {(["view", "edit"] as ShareRole[]).map((role) => {
             const cfg = CONFIG[role];
             const link = shares[role];
             const isPending = pending?.role === role;
@@ -372,7 +379,11 @@ export function ShareModal({
                 ) : (
                   <div className="share-empty-row">
                     <span>
-                      {expiryExpired ? "公开有效期已结束，暂时不能创建新的分享链接" : "适合发给只需要阅读的伙伴或客户"}
+                      {expiryExpired
+                        ? "公开有效期已结束，暂时不能创建新的分享链接"
+                        : role === "view"
+                          ? "适合发给只需要阅读的伙伴或客户"
+                          : "适合需要一起写但不在当前账号体系里的伙伴"}
                     </span>
                     <button
                       type="button"
@@ -390,7 +401,7 @@ export function ShareModal({
           })}
           <div className="share-footnote">
             <ShieldAlert size={15} />
-            <span>每条链接只对应这一个页面。访客只能查看这一页，不能看到你的其他文档，也无法获得账号权限。</span>
+            <span>每条链接只对应这一个页面。只读访客只能查看，可编辑访客可以修改这一页；访客看不到你的其他文档，也不会获得账号或管理权限。</span>
           </div>
         </div>
       )}

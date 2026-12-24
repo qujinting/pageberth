@@ -194,6 +194,10 @@ function resolveSnapshot(arg: string | undefined): string {
 }
 
 function verifySnapshot(file: string): void {
+  // Opening a WAL-mode snapshot read-only can create empty -shm/-wal companions. Remember which
+  // sidecars already existed so verification does not pollute a self-contained backup directory.
+  const sidecars = ["-shm", "-wal"];
+  const preexisting = new Set(sidecars.filter((suffix) => fs.existsSync(file + suffix)));
   const snapshot = new Database(file, { readonly: true, fileMustExist: true });
   try {
     const integrity = snapshot.pragma("integrity_check", { simple: true });
@@ -207,6 +211,14 @@ function verifySnapshot(file: string): void {
     }
   } finally {
     snapshot.close();
+    for (const suffix of sidecars) {
+      if (preexisting.has(suffix)) continue;
+      try {
+        fs.unlinkSync(file + suffix);
+      } catch {
+        /* not created by verification */
+      }
+    }
   }
 }
 

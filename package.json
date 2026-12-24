@@ -12,7 +12,13 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=server-dist/index.js && esbuild server/backup-cli.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=server-dist/backup.js",
     "build:all": "pnpm build && pnpm build:server",
     "start": "tsx server/index.ts",
+    "test": "pnpm run test:reliability",
+    "test:reliability": "node --import tsx --test tests/registration.test.ts tests/backup-restore.test.ts tests/upgrade-rollback.test.ts tests/authz-contracts.test.ts tests/collab-version.test.ts",
     "test:registration": "node --import tsx --test tests/registration.test.ts",
+    "test:backup": "node --import tsx --test tests/backup-restore.test.ts",
+    "test:upgrade": "node --import tsx --test tests/upgrade-rollback.test.ts",
+    "test:authz": "node --import tsx --test tests/authz-contracts.test.ts",
+    "test:collab": "node --import tsx --test tests/collab-version.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -50,11 +56,13 @@
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^5.1.0",
     "concurrently": "^9.2.1",
     "esbuild": "0.28.2",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vite": "^7.2.0"
+    "vite": "^7.2.0",
+    "ws": "^8.23.4"
   }
 }

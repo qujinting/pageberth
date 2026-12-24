@@ -1,0 +1,51 @@
+# 日常质量门禁：真实服务进程的集成 / 回归套件 + 类型检查 + 生产构建。
+# 升级回滚演练会用 git archive 读取历史基线 tag，因此必须保留完整标签与历史。
+name: Quality
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reliability:
+    name: Typecheck, reliability suites, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout with baseline release tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run real-server reliability suites
+        run: pnpm test
+
+      - name: Build web and server bundles
+        run: pnpm build:all
